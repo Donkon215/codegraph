@@ -33,13 +33,10 @@ Covers tasks F-001, F-009 through F-035:
 from __future__ import annotations
 
 import ast
-import csv
-import io
 import json
 import subprocess
 import sys
 import time
-from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -47,23 +44,19 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from codegraph.config import CodegraphConfig, load_config
 from codegraph.constants import (
     CODEGRAPH_DIR,
-    GRAPHS_DIR,
     LAYER_PROJECT,
-    LAYER_TEST,
     TEST_ARCHI_DIR,
     WORKFLOW_DIR,
     WORKFLOW_FILE,
 )
 from codegraph.logging_config import get_logger
-from codegraph.models.graph0 import Graph0, Graph0Node
+from codegraph.models.graph0 import Graph0
 from codegraph.models.workflow import (
     Workflow,
     WorkflowEdge,
-    WorkflowLevel,
     deduplicate_edges,
 )
 from codegraph.storage import atomic_write, ensure_codegraph_dir, resolve_path
-from codegraph.utils.formatting import iso_now
 
 logger = get_logger("workflow")
 
@@ -137,9 +130,14 @@ class EdgeStats:
     def format(self) -> str:
         lines = [f"Total edges: {self.total}"]
         if self.by_type:
-            lines.append("  By type: " + ", ".join(f"{k}={v}" for k, v in sorted(self.by_type.items())))
+            lines.append(
+                "  By type: " + ", ".join(f"{k}={v}" for k, v in sorted(self.by_type.items()))
+            )
         if self.by_confidence:
-            lines.append("  By confidence: " + ", ".join(f"{k}={v}" for k, v in sorted(self.by_confidence.items())))
+            lines.append(
+                "  By confidence: "
+                + ", ".join(f"{k}={v}" for k, v in sorted(self.by_confidence.items()))
+            )
         if self.dynamic_count:
             lines.append(f"  Dynamic (unresolved): {self.dynamic_count}")
         if self.self_referencing:
@@ -175,7 +173,7 @@ class ImportGraph:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ImportGraph":
+    def from_dict(cls, data: Dict[str, Any]) -> ImportGraph:
         edges = [
             ImportEdge(
                 source_module=e["source"],
@@ -272,12 +270,14 @@ def build_dynamic_edges(
         if key in seen:
             continue
         seen.add(key)
-        edges.append(WorkflowEdge(
-            source=source,
-            target=target,
-            edge_type="dynamic",
-            confidence="static",
-        ))
+        edges.append(
+            WorkflowEdge(
+                source=source,
+                target=target,
+                edge_type="dynamic",
+                confidence="static",
+            )
+        )
 
     return edges
 
@@ -314,12 +314,15 @@ def run_trace(
     try:
         # Run pytest with coverage
         cmd = [
-            sys.executable, "-m", "pytest",
+            sys.executable,
+            "-m",
+            "pytest",
             str(test_path),
             f"--cov={project_root}",
             "--cov-branch",
             f"--cov-config={_coverage_config(project_root)}",
-            "--no-header", "-q",
+            "--no-header",
+            "-q",
         ]
         logger.info("Running trace: %s", " ".join(cmd))
         proc = subprocess.run(
@@ -336,9 +339,13 @@ def run_trace(
 
         # Export coverage to JSON
         export_cmd = [
-            sys.executable, "-m", "coverage", "json",
+            sys.executable,
+            "-m",
+            "coverage",
+            "json",
             f"--data-file={cov_data_file}",
-            f"-o", str(cov_json_file),
+            "-o",
+            str(cov_json_file),
         ]
         subprocess.run(
             export_cmd,
@@ -353,10 +360,12 @@ def run_trace(
             files_data = data.get("files", {})
             result = []
             for fpath, finfo in files_data.items():
-                result.append({
-                    "file": fpath,
-                    "executed_lines": finfo.get("executed_lines", []),
-                })
+                result.append(
+                    {
+                        "file": fpath,
+                        "executed_lines": finfo.get("executed_lines", []),
+                    }
+                )
             return result
 
         logger.warning("No coverage JSON produced — trace data unavailable")
@@ -387,8 +396,7 @@ def _coverage_config(project_root: Path) -> Path:
     if not cfg_path.exists():
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         cfg_path.write_text(
-            "[run]\nbranch = True\nsource = .\n"
-            "[report]\nshow_missing = False\n",
+            "[run]\nbranch = True\nsource = .\n" "[report]\nshow_missing = False\n",
             encoding="utf-8",
         )
     return cfg_path
@@ -397,6 +405,7 @@ def _coverage_config(project_root: Path) -> Path:
 def _trace_env(project_root: Path, data_file: Path) -> Dict[str, str]:
     """Build environment for coverage run."""
     import os
+
     env = os.environ.copy()
     env["COVERAGE_FILE"] = str(data_file)
     return env
@@ -476,12 +485,14 @@ def build_test_edges(
                     key = (test_id, prod_id)
                     if key not in seen:
                         seen.add(key)
-                        edges.append(WorkflowEdge(
-                            source=test_id,
-                            target=prod_id,
-                            edge_type="test",
-                            confidence="test",
-                        ))
+                        edges.append(
+                            WorkflowEdge(
+                                source=test_id,
+                                target=prod_id,
+                                edge_type="test",
+                                confidence="test",
+                            )
+                        )
                     break
 
     return edges
@@ -536,12 +547,14 @@ def compress_to_module(edges: List[WorkflowEdge]) -> List[WorkflowEdge]:
         key = (src_mod, tgt_mod)
         if key not in seen:
             seen.add(key)
-            result.append(WorkflowEdge(
-                source=src_mod,
-                target=tgt_mod,
-                edge_type=e.edge_type,
-                confidence=e.confidence,
-            ))
+            result.append(
+                WorkflowEdge(
+                    source=src_mod,
+                    target=tgt_mod,
+                    edge_type=e.edge_type,
+                    confidence=e.confidence,
+                )
+            )
 
     result.sort(key=lambda e: (e.source, e.target))
     return result
@@ -577,12 +590,14 @@ def compress_to_class(edges: List[WorkflowEdge]) -> List[WorkflowEdge]:
         key = (src_cls, tgt_cls)
         if key not in seen:
             seen.add(key)
-            result.append(WorkflowEdge(
-                source=src_cls,
-                target=tgt_cls,
-                edge_type=e.edge_type,
-                confidence=e.confidence,
-            ))
+            result.append(
+                WorkflowEdge(
+                    source=src_cls,
+                    target=tgt_cls,
+                    edge_type=e.edge_type,
+                    confidence=e.confidence,
+                )
+            )
 
     result.sort(key=lambda e: (e.source, e.target))
     return result
@@ -613,12 +628,14 @@ def build_import_edges(
                     key = (source_file, candidate)
                     if key not in seen:
                         seen.add(key)
-                        edges.append(WorkflowEdge(
-                            source=source_file,
-                            target=candidate,
-                            edge_type="call",
-                            confidence="static",
-                        ))
+                        edges.append(
+                            WorkflowEdge(
+                                source=source_file,
+                                target=candidate,
+                                edge_type="call",
+                                confidence="static",
+                            )
+                        )
                     break
 
     return edges
@@ -652,9 +669,9 @@ def detect_conditional_calls(
                 bodies.append(node.orelse)
             if node.finalbody:
                 bodies.append(node.finalbody)
-        elif isinstance(node, (ast.For, ast.While, ast.AsyncFor)):
-            bodies.append(node.body)
-        elif isinstance(node, (ast.With, ast.AsyncWith)):
+        elif isinstance(node, (ast.For, ast.While, ast.AsyncFor)) or isinstance(
+            node, (ast.With, ast.AsyncWith)
+        ):
             bodies.append(node.body)
 
         for body in bodies:
@@ -685,8 +702,8 @@ def write_workflow(
     data: Dict[str, Any] = {}
 
     # F-035 — metadata header
-    if metadata:
-        data["metadata"] = metadata
+    if metadata or workflow.metadata:
+        data["metadata"] = metadata or workflow.metadata
     else:
         data["metadata"] = {
             "built_at": workflow.built_at,
@@ -755,39 +772,49 @@ def validate_workflow(
     for edge in workflow.edges:
         # Source exists in Graph_0
         if edge.source not in all_ids:
-            issues.append(ValidationIssue(
-                severity="warning",
-                message=f"Edge source not in Graph_0: {edge.source}",
-            ))
+            issues.append(
+                ValidationIssue(
+                    severity="warning",
+                    message=f"Edge source not in Graph_0: {edge.source}",
+                )
+            )
 
         # Target exists or is dynamic wildcard
         if not edge.is_dynamic() and edge.target not in all_ids:
-            issues.append(ValidationIssue(
-                severity="warning",
-                message=f"Edge target not in Graph_0: {edge.target}",
-            ))
+            issues.append(
+                ValidationIssue(
+                    severity="warning",
+                    message=f"Edge target not in Graph_0: {edge.target}",
+                )
+            )
 
         # Valid edge type
         if edge.edge_type not in _VALID_EDGE_TYPES:
-            issues.append(ValidationIssue(
-                severity="error",
-                message=f"Invalid edge_type: {edge.edge_type}",
-            ))
+            issues.append(
+                ValidationIssue(
+                    severity="error",
+                    message=f"Invalid edge_type: {edge.edge_type}",
+                )
+            )
 
         # Valid confidence
         if edge.confidence not in _VALID_CONFIDENCES:
-            issues.append(ValidationIssue(
-                severity="error",
-                message=f"Invalid confidence: {edge.confidence}",
-            ))
+            issues.append(
+                ValidationIssue(
+                    severity="error",
+                    message=f"Invalid confidence: {edge.confidence}",
+                )
+            )
 
         # Duplicate check
         key = edge._key()
         if key in seen_keys:
-            issues.append(ValidationIssue(
-                severity="warning",
-                message=f"Duplicate edge: {edge.source} → {edge.target} ({edge.edge_type})",
-            ))
+            issues.append(
+                ValidationIssue(
+                    severity="warning",
+                    message=f"Duplicate edge: {edge.source} → {edge.target} ({edge.edge_type})",
+                )
+            )
         seen_keys.add(key)
 
     return issues
@@ -885,11 +912,7 @@ def update_workflow_incremental(
     def _source_affected(edge) -> bool:
         return _source_file(edge.source) in affected_source_files
 
-    kept = [
-        e
-        for e in workflow.edges
-        if not _source_affected(e) and e.target not in deleted_nodes
-    ]
+    kept = [e for e in workflow.edges if not _source_affected(e) and e.target not in deleted_nodes]
 
     affected_call_sites = {
         k: v for k, v in call_sites.items() if _source_file(k) in affected_source_files
@@ -950,35 +973,41 @@ def diff_workflows(old: Workflow, new: Workflow) -> WorkflowDiff:
 
     for key, edge in new_keys.items():
         if key not in old_keys:
-            diff.added.append(WorkflowDiffEntry(
-                kind="added",
-                source=edge.source,
-                target=edge.target,
-                new_edge_type=edge.edge_type,
-                new_confidence=edge.confidence,
-            ))
+            diff.added.append(
+                WorkflowDiffEntry(
+                    kind="added",
+                    source=edge.source,
+                    target=edge.target,
+                    new_edge_type=edge.edge_type,
+                    new_confidence=edge.confidence,
+                )
+            )
         else:
             old_edge = old_keys[key]
             if old_edge.edge_type != edge.edge_type or old_edge.confidence != edge.confidence:
-                diff.changed.append(WorkflowDiffEntry(
-                    kind="changed",
-                    source=edge.source,
-                    target=edge.target,
-                    old_edge_type=old_edge.edge_type,
-                    new_edge_type=edge.edge_type,
-                    old_confidence=old_edge.confidence,
-                    new_confidence=edge.confidence,
-                ))
+                diff.changed.append(
+                    WorkflowDiffEntry(
+                        kind="changed",
+                        source=edge.source,
+                        target=edge.target,
+                        old_edge_type=old_edge.edge_type,
+                        new_edge_type=edge.edge_type,
+                        old_confidence=old_edge.confidence,
+                        new_confidence=edge.confidence,
+                    )
+                )
 
     for key, edge in old_keys.items():
         if key not in new_keys:
-            diff.removed.append(WorkflowDiffEntry(
-                kind="removed",
-                source=edge.source,
-                target=edge.target,
-                old_edge_type=edge.edge_type,
-                old_confidence=edge.confidence,
-            ))
+            diff.removed.append(
+                WorkflowDiffEntry(
+                    kind="removed",
+                    source=edge.source,
+                    target=edge.target,
+                    old_edge_type=edge.edge_type,
+                    old_confidence=edge.confidence,
+                )
+            )
 
     return diff
 
@@ -1003,9 +1032,18 @@ def build_import_dependencies(
                 continue
             # For JS/TS imports the module is already a path; only convert
             # Python dotted modules (no path separators and no file extension).
-            if "/" in module or any(module.endswith(ext) for ext in (
-                ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
-            )):
+            if "/" in module or any(
+                module.endswith(ext)
+                for ext in (
+                    ".py",
+                    ".js",
+                    ".jsx",
+                    ".ts",
+                    ".tsx",
+                    ".mjs",
+                    ".cjs",
+                )
+            ):
                 target_module = module
             else:
                 target_module = module.replace(".", "/")
@@ -1013,11 +1051,13 @@ def build_import_dependencies(
             if key not in seen:
                 seen.add(key)
                 names = getattr(imp, "names", []) if not isinstance(imp, str) else []
-                edges.append(ImportEdge(
-                    source_module=source_file,
-                    target_module=target_module,
-                    names=names,
-                ))
+                edges.append(
+                    ImportEdge(
+                        source_module=source_file,
+                        target_module=target_module,
+                        names=names,
+                    )
+                )
 
     return ImportGraph(edges=edges)
 
@@ -1053,8 +1093,7 @@ def validate_level(level: str) -> str:
     """Validate and return the workflow level (F-034)."""
     if level not in _VALID_LEVELS:
         raise ValueError(
-            f"Invalid workflow level '{level}'. "
-            f"Valid levels: {sorted(_VALID_LEVELS)}"
+            f"Invalid workflow level '{level}'. " f"Valid levels: {sorted(_VALID_LEVELS)}"
         )
     return level
 
@@ -1071,10 +1110,8 @@ def _collect_call_sites_and_imports(
     """Re-extract call sites and imports from source files for edge building."""
     from codegraph.extractor import (
         extract_file,
-        CallSite,
     )
     from codegraph.extractors import get_extractor
-    from codegraph.utils.ids import normalize_path
 
     call_sites: Dict[str, List[Any]] = {}
     imports: Dict[str, List[Any]] = {}
@@ -1129,6 +1166,7 @@ def _prepare_source_data(
 
     # Load Graph_0
     from codegraph.extractor import load_graph0
+
     graph0 = load_graph0(project_root)
 
     # Collect call sites and imports from source
@@ -1154,12 +1192,13 @@ def _build_all_edge_sources(
     List[WorkflowEdge],
     str,
     Optional[List[WorkflowEdge]],
+    int,
 ]:
     """Build all edge sources: static, dynamic, traced, imported.
 
     Returns
     -------
-    (static_edges, dynamic_edges, trace_edges, test_edges, trace_mode, import_edges)
+    (static_edges, dynamic_edges, trace_edges, test_edges, trace_mode, import_edges, unresolved_count)
     """
     # Build static edges (F-001)
     static_edges, unresolved = build_static_edges(graph0, call_sites, imports_data)
@@ -1197,7 +1236,15 @@ def _build_all_edge_sources(
     if include_imports:
         import_edges = build_import_edges(imports_data, graph0)
 
-    return static_edges, dynamic_edges, trace_edges, test_edges, trace_mode, import_edges
+    return (
+        static_edges,
+        dynamic_edges,
+        trace_edges,
+        test_edges,
+        trace_mode,
+        import_edges,
+        len(unresolved),
+    )
 
 
 def _finalize_and_save_workflow(
@@ -1212,6 +1259,8 @@ def _finalize_and_save_workflow(
     level: str,
     trace_mode: str,
     t0: float,
+    unresolved_count: int = 0,
+    resolved_count: int = 0,
 ) -> Tuple[Workflow, float]:
     """Merge, filter, compress, and save workflow.
 
@@ -1231,6 +1280,7 @@ def _finalize_and_save_workflow(
 
     # Apply filters (F-007)
     from codegraph.filters import FilterPipeline
+
     pipeline = FilterPipeline.from_config(
         ["dunder", "logging", "stdlib", "test_harness"],
     )
@@ -1263,6 +1313,11 @@ def _finalize_and_save_workflow(
         "build_time_s": round(elapsed, 2),
     }
 
+    metadata["build_quality"] = {
+        "unresolved_calls": unresolved_count,
+        "resolved_static_calls": resolved_count,
+    }
+    workflow.metadata = metadata
     # Write workflow.json (F-014)
     write_workflow(workflow, project_root, metadata=metadata)
 
@@ -1305,9 +1360,15 @@ def build_workflow(
         test_edges,
         trace_mode,
         import_edges,
+        unresolved_count,
     ) = _build_all_edge_sources(
-        project_root, graph0, call_sites, imports_data,
-        trace=trace, archi=archi, trace_all=trace_all,
+        project_root,
+        graph0,
+        call_sites,
+        imports_data,
+        trace=trace,
+        archi=archi,
+        trace_all=trace_all,
         include_imports=include_imports,
     )
 
@@ -1324,6 +1385,8 @@ def build_workflow(
         level,
         trace_mode,
         t0,
+        unresolved_count=unresolved_count,
+        resolved_count=len(static_edges),
     )
 
     logger.info("Workflow built in %.2fs: %d edges", elapsed, len(workflow.edges))

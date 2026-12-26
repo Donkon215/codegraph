@@ -98,20 +98,24 @@
     "cycles": [],
     "hubs": [
       {
-        "node_id": "tests.py::test_db",
-        "score": 2.0,
-        "in_degree": 0,
-        "out_degree": 1,
-        "reach": 1,
-        "callers": []
+        "node_id": "checked.py::Checker",
+        "score": 1.0,
+        "in_degree": 1,
+        "out_degree": 0,
+        "reach": 0,
+        "callers": [
+          "tests.py::test_db"
+        ]
       },
       {
-        "node_id": "unt.py::Gateway",
-        "score": 2.0,
-        "in_degree": 0,
-        "out_degree": 1,
-        "reach": 1,
-        "callers": []
+        "node_id": "unt.py::DB",
+        "score": 1.0,
+        "in_degree": 1,
+        "out_degree": 0,
+        "reach": 0,
+        "callers": [
+          "unt.py::Gateway"
+        ]
       }
     ],
     "bridges": [
@@ -167,7 +171,10 @@
           "tests.py::test_db"
         ],
         "test_count": 1,
-        "coverage_status": "covered"
+        "coverage_status": "covered",
+        "test_distances": {
+          "tests.py::test_db": 1
+        }
       },
       {
         "boundary_id": "unt_py_88c87fd4",
@@ -178,7 +185,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "zero_coverage"
+        "coverage_status": "zero_coverage",
+        "test_distances": {}
       }
     ],
     "flows": [],
@@ -195,6 +203,10 @@
       "untested_flow_count": 0,
       "orphan_test_count": 0,
       "ambiguous_test_count": 0
+    },
+    "reach_depth": 3,
+    "build_quality": {
+      "coverage_confidence": "normal"
     }
   }
 }

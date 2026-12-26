@@ -246,14 +246,47 @@
     ],
     "hubs": [
       {
+        "node_id": "left.py::L1",
+        "score": 2.0,
+        "in_degree": 2,
+        "out_degree": 2,
+        "reach": 4,
+        "callers": [
+          "left.py::L2",
+          "left.py::L3"
+        ]
+      },
+      {
         "node_id": "left.py::L2",
-        "score": 10.0,
+        "score": 2.0,
         "in_degree": 2,
         "out_degree": 3,
         "reach": 5,
         "callers": [
           "left.py::L1",
           "left.py::L3"
+        ]
+      },
+      {
+        "node_id": "left.py::L3",
+        "score": 2.0,
+        "in_degree": 2,
+        "out_degree": 2,
+        "reach": 4,
+        "callers": [
+          "left.py::L1",
+          "left.py::L2"
+        ]
+      },
+      {
+        "node_id": "right.py::R1",
+        "score": 2.0,
+        "in_degree": 2,
+        "out_degree": 1,
+        "reach": 1,
+        "callers": [
+          "bridge.py::Bridge",
+          "right.py::R2"
         ]
       }
     ],
@@ -317,7 +350,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       },
       {
         "boundary_id": "left_py_952e898c",
@@ -329,7 +363,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       }
     ],
     "flows": [
@@ -360,6 +395,10 @@
       "untested_flow_count": 0,
       "orphan_test_count": 0,
       "ambiguous_test_count": 0
+    },
+    "reach_depth": 3,
+    "build_quality": {
+      "coverage_confidence": "normal"
     }
   }
 }

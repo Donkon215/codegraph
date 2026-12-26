@@ -184,9 +184,7 @@ def build_architecture_overview(
             node_by_id[node_id] = node
 
     declared_subsystems: List[str] = [
-        str(item)
-        for item in graph.metadata.get("subsystems", [])
-        if isinstance(item, str) and item
+        str(item) for item in graph.metadata.get("subsystems", []) if isinstance(item, str) and item
     ]
 
     # ── Community summaries (detected structure) ──────────────────────
@@ -196,14 +194,11 @@ def build_architecture_overview(
         node_ids = sorted(partition.nodes)
         node_type_counts: Dict[str, int] = dict(
             Counter(
-                str(node_by_id.get(nid, {}).get("type")
-                    or graph.node_types.get(nid, "function"))
+                str(node_by_id.get(nid, {}).get("type") or graph.node_types.get(nid, "function"))
                 for nid in node_ids
             )
         )
-        files: List[str] = sorted(
-            {_file_of(node_by_id.get(nid, {}), nid) for nid in node_ids}
-        )
+        files: List[str] = sorted({_file_of(node_by_id.get(nid, {}), nid) for nid in node_ids})
         directories: List[str] = sorted({_directory_of(file_path) for file_path in files})
 
         subsystem_values = [
@@ -371,3 +366,10 @@ def emit_build_artifacts(project_root: Path) -> None:
     save_partitions(project_root, partitions)
     overview = build_architecture_overview(graph, partitions=partitions)
     save_overview(project_root, overview)
+
+    from codegraph.architecture_execution import map_execution_coverage, save_execution_coverage
+    from codegraph.index import IndexStore
+
+    with IndexStore(project_root) as index:
+        coverage = map_execution_coverage(graph, index, partitions=partitions)
+    save_execution_coverage(project_root, coverage)

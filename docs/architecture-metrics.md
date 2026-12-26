@@ -76,7 +76,8 @@ communities come from `codegraph.graph_partitioning.build_partitions`.
 
 **Definition.** Graph structure (the `ArchitectureGraph` workflow edges,
 treated undirected for partitioning) is clustered into detected communities
-using iterative label propagation. `build_partitions` defaults to
+using iterative label propagation. The unsupported `louvain` method raises a
+`ValueError` rather than mislabelling the output. `build_partitions` defaults to
 `min_size=4` (partitions smaller than the minimum are folded back toward
 module locality); the issue #71 fixture harness calls it with `min_size=1`.
 Labels initialise to the module part of each node id (text before the first
@@ -241,8 +242,13 @@ coupling(m) = |crossing(m)| / max(1, |members(m)|)
 The crossing edge records themselves are stored as `edges` evidence (each
 record's `source`/`target` normalised, `edge_type` defaulted to `"call"`),
 sorted by `(source, target, edge_type)`. `coupling` is rounded to 6 decimals.
-Normalising by module size keeps a small, tightly boundaried module from being
-confused with a large, loosely coupled one.
+This is **size-normalised boundary fan-out**, not an absolute count of
+external dependencies and not a ratio bounded by 1: parallel or numerous
+edges can produce values greater than 1. Ranking by this field favors
+small modules over larger modules with more total crossing edges. Use
+`crossing_edges` when ranking by absolute coupling instead. Test-file
+modules are included exactly like production modules; filter them explicitly
+if ranking production architecture alone.
 
 **Tie-break:** modules emitted sorted by module id.
 
@@ -292,24 +298,26 @@ graph, **not** the simulator's sandboxed hard cycle check on proposed changes
 **Definition.** For each node `n`:
 
 ```
-score(n) = in_degree(n) + out_degree(n) + bounded_reach(n)
+score(n) = in_degree(n)
 ```
 
 `in_degree`/`out_degree` count edge records (parallel records each count
-toward a node's centrality, matching codegraph's fan-in/fan-out convention).
+toward a node's reported degree, matching codegraph's fan-in/fan-out convention).
 `bounded_reach(n)` is the number of *distinct* nodes reachable from `n`
 following out-edges within `REACH_DEPTH` edges (default 3), excluding `n`
 itself; reach uses set-based adjacency so it counts nodes, not records. The
 traversal is deliberately bounded so transitive reach stays cheap on large
-graphs.
+graphs. Only inbound calls determine the hub ranking: entry points with zero
+callers are excluded. Out-degree and reach remain separate context fields.
 
 **Formula / normalisation / tie-break.**
 
 * Rank nodes by descending `score`, then ascending node id.
 * The top band is the top `HUB_BAND` fraction of nodes
-  (`ceil(0.10 * count)`, at least 1); every node tied at the cutoff score is
+  (`ceil(0.10 * count)`, at least 1) among nodes with inbound calls;
+  every node tied at the cutoff score is
   included.
-* Isolated nodes (score 0) are never hubs.
+* Nodes with no inbound edges (score 0) are never hubs.
 * Each hub reports `callers` (its direct in-neighbors, sorted) as evidence;
   every listed caller has a direct edge to the hub.
 * Hub fields: `score` (6 decimals), `in_degree`, `out_degree`, `reach`,
@@ -363,6 +371,9 @@ bridge joining `component_a: [left.py::L1, left.py::L2, left.py::L3]` and
 ## 8. Test coverage map & boundary attribution
 
 **Implementation:** `codegraph.architecture_execution.map_execution_coverage`.
+`codegraph build` writes `.codegraph/execution_coverage.json`;
+`load_execution_coverage` reads the same artifact back. Repeated builds of
+unchanged graph and index data produce identical bytes.
 
 **Definition.** Joins workflow-edge execution-flow evidence with test-coverage
 evidence over architecture boundaries (detected communities/partitions).
@@ -380,11 +391,15 @@ restricted to ids present in the graph. `evidence` is `"present"` when the
 graph contains at least one layer-4 test node, otherwise `"missing"`.
 
 **Test -> boundary attribution.** A test covers every boundary it can *reach*
-through the graph (direct call or transitive via helpers), not just its
-direct callees. Attribution uses a deterministic BFS
-(`_reachable_boundaries`) starting from the test's direct callees with cycle
-protection (a `visited` set) so circular call graphs terminate; neighbours are
-visited in sorted order. The test's own boundary is **not** counted unless
+through the graph (direct call or transitive via helpers) within `reach_depth`
+hops (default 3). Attribution uses a deterministic BFS with cycle protection;
+neighbours are visited in sorted order. Each boundary carries `test_distances`,
+the minimum number of hops from each covering test to any node in that
+boundary. Depth 1 is direct evidence; deeper paths are static inferences.
+The bound is recorded in the artifact as `reach_depth`. The artifact also
+includes `build_quality`: when unresolved static calls exceed resolved calls,
+`coverage_confidence` is `limited`; a zero-coverage boundary then means no
+extracted path, not proof that no test reaches it. The test's own boundary is **not** counted unless
 re-reached through a cycle — coverage is about calling *into* a boundary, not
 residing in one. Every boundary is listed explicitly, including zero-coverage
 ones.
@@ -393,7 +408,7 @@ ones.
 
 | Status | Meaning |
 |--------|---------|
-| `covered` | at least one test reaches a node in the boundary |
+| `covered` | at least one test reaches a node in the boundary within the depth bound |
 | `zero_coverage` | tests exist but none reaches this boundary |
 | `missing_evidence` | no layer-4 test nodes in the graph at all |
 
@@ -426,6 +441,13 @@ covering tests.
 
 **Advisory / may block:** Advisory; coverage gaps never block a build, apply,
 or simulation verdict.
+
+The build also saves `.codegraph/graphs/build_quality.json` with unresolved
+and resolved static-call counts, collision ids and affected edge count, and
+extractor warnings. These are diagnostic, not a build gate. The metrics report
+includes this record in `metadata.build_quality`; the coverage artifact includes
+it with a `coverage_confidence` qualifier. An unresolved call is an extraction
+gap, not evidence of an uncalled boundary.
 
 ## 9. Evidence & missing-vs-skipped semantics
 

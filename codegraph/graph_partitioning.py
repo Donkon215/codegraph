@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Set
 
 from codegraph.architecture_graph import ArchitectureGraph
 
-
 PARTITIONS_DIR = Path(".codegraph") / "partitions"
 
 
@@ -98,9 +97,7 @@ def build_partitions(
     method: str = "label_propagation",
 ) -> GraphPartitions:
     node_ids: Set[str] = {
-        str(node.get("id", "")).strip()
-        for node in graph.nodes
-        if str(node.get("id", "")).strip()
+        str(node.get("id", "")).strip() for node in graph.nodes if str(node.get("id", "")).strip()
     }
     adjacency: Dict[str, Set[str]] = {nid: set() for nid in node_ids}
 
@@ -111,8 +108,8 @@ def build_partitions(
             adjacency[source].add(target)
             adjacency.setdefault(target, set()).add(source)
 
-    if method not in {"label_propagation", "louvain"}:
-        raise ValueError("method must be 'label_propagation' or 'louvain'")
+    if method != "label_propagation":
+        raise ValueError("method must be 'label_propagation' (louvain is not implemented)")
 
     labels = _label_propagation_communities(node_ids, adjacency)
 
@@ -121,7 +118,9 @@ def build_partitions(
         grouped[label].add(node_id)
 
     partitions = GraphPartitions()
-    large_partitions: List[Set[str]] = [members for members in grouped.values() if len(members) >= min_size]
+    large_partitions: List[Set[str]] = [
+        members for members in grouped.values() if len(members) >= min_size
+    ]
 
     # Keep small isolated nodes near module locality to avoid giant catch-all partitions.
     if not large_partitions:
@@ -214,7 +213,9 @@ def load_partitions(project_root: Path) -> Optional[GraphPartitions]:
     except (json.JSONDecodeError, OSError):
         return None
 
-    out = GraphPartitions(partitions={}, node_to_partition=dict(node_map), metadata=dict(manifest.get("metadata", {})))
+    out = GraphPartitions(
+        partitions={}, node_to_partition=dict(node_map), metadata=dict(manifest.get("metadata", {}))
+    )
     for pid in manifest.get("partition_ids", []):
         p_path = base / f"partition_{pid}.json"
         if not p_path.exists():

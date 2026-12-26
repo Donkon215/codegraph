@@ -153,13 +153,13 @@ class ExtractionReport:
             f"Files processed: {self.files_processed}",
             f"Files skipped:   {self.files_skipped}",
         ]
-        
+
         # Language coverage
         if self.language_counts:
             lines.append("\nLanguages detected:")
             for lang, count in sorted(self.language_counts.items(), key=lambda x: -x[1]):
                 lines.append(f"  {lang}: {count} files")
-        
+
         lines.append("\nNodes extracted:")
         for ntype, count in sorted(self.nodes_extracted.items()):
             lines.append(f"  {ntype}: {count}")
@@ -1048,7 +1048,7 @@ def _finalize_graph0(
     (graph0, duration_seconds)
     """
     # Collision report
-    report.collisions = [f"{orig} â {res}" for orig, res in resolver.collisions]
+    report.collisions = [f"{orig} → {res}" for orig, res in resolver.collisions]
     report.nodes_extracted = node_counts
 
     # C-034 â determinism: sort nodes by ID
@@ -1139,6 +1139,9 @@ def extract_project(
             logger.info("Extracted %d API endpoints", len(api_result.nodes))
     except Exception as exc:
         logger.warning("API route extraction failed: %s", exc)
+        report.warnings.append(
+            ExtractionWarning(file="[API]", message=f"API route extraction failed: {exc}")
+        )
 
     # Finalize and assemble Graph_0
     graph0, duration = _finalize_graph0(

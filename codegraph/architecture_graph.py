@@ -7,9 +7,9 @@ projections derived from canonical fields on this model.
 
 from __future__ import annotations
 
+import copy
 import json
 import time
-import copy
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,7 +106,9 @@ class ArchitectureGraph:
         self.adj_out.setdefault(node_id, set())
         self.adj_in.setdefault(node_id, set())
         self.metadata["last_graph_change"] = time.time()
-        self.metadata["node_count"] = len({str(n.get("id", "")).strip() for n in self.nodes if str(n.get("id", "")).strip()})
+        self.metadata["node_count"] = len(
+            {str(n.get("id", "")).strip() for n in self.nodes if str(n.get("id", "")).strip()}
+        )
 
     def remove_node(self, node_id: str) -> None:
         node_id = str(node_id).strip()
@@ -115,8 +117,10 @@ class ArchitectureGraph:
 
         self.nodes = [n for n in self.nodes if str(n.get("id", "")).strip() != node_id]
         self.edges = [
-            e for e in self.edges
-            if str(e.get("source", "")).strip() != node_id and str(e.get("target", "")).strip() != node_id
+            e
+            for e in self.edges
+            if str(e.get("source", "")).strip() != node_id
+            and str(e.get("target", "")).strip() != node_id
         ]
         self.node_types.pop(node_id, None)
         self.adj_out.pop(node_id, None)
@@ -198,7 +202,7 @@ class ArchitectureGraph:
         intent_graph: Optional[Graph1] = None,
         semantic_graph: Optional[Dict[str, Any]] = None,
         workflow_graph: Optional[Workflow] = None,
-    ) -> "ArchitectureGraph":
+    ) -> ArchitectureGraph:
         g0 = structure_graph or Graph0()
         g1 = intent_graph or Graph1()
         wf = workflow_graph or Workflow()
@@ -219,7 +223,32 @@ class ArchitectureGraph:
             if node.dependency_hash is not None:
                 record["dependency_hash"] = node.dependency_hash
             if overlay is not None:
-                record.update({
+                record.update(
+                    {
+                        "intent": overlay.intent,
+                        "layer": overlay.layer,
+                        "arch_layer": overlay.arch_layer,
+                        "intent_author": overlay.intent_author,
+                        "intent_version": overlay.intent_version,
+                        "intent_timestamp": overlay.intent_timestamp,
+                        "tags": list(overlay.tags),
+                        "intent_body_hash": overlay.intent_body_hash,
+                        "intent_history": list(overlay.intent_history),
+                    }
+                )
+            canonical_nodes.append(record)
+            node_types[node.id] = node.type
+
+        for overlay in g1.nodes:
+            if overlay.id in node_types:
+                continue
+            canonical_nodes.append(
+                {
+                    "id": overlay.id,
+                    "file": overlay.id.split("::", 1)[0],
+                    "line": 1,
+                    "body_hash": "",
+                    "type": "function",
                     "intent": overlay.intent,
                     "layer": overlay.layer,
                     "arch_layer": overlay.arch_layer,
@@ -229,29 +258,8 @@ class ArchitectureGraph:
                     "tags": list(overlay.tags),
                     "intent_body_hash": overlay.intent_body_hash,
                     "intent_history": list(overlay.intent_history),
-                })
-            canonical_nodes.append(record)
-            node_types[node.id] = node.type
-
-        for overlay in g1.nodes:
-            if overlay.id in node_types:
-                continue
-            canonical_nodes.append({
-                "id": overlay.id,
-                "file": overlay.id.split("::", 1)[0],
-                "line": 1,
-                "body_hash": "",
-                "type": "function",
-                "intent": overlay.intent,
-                "layer": overlay.layer,
-                "arch_layer": overlay.arch_layer,
-                "intent_author": overlay.intent_author,
-                "intent_version": overlay.intent_version,
-                "intent_timestamp": overlay.intent_timestamp,
-                "tags": list(overlay.tags),
-                "intent_body_hash": overlay.intent_body_hash,
-                "intent_history": list(overlay.intent_history),
-            })
+                }
+            )
             node_types[overlay.id] = "function"
 
         canonical_edges: List[Dict[str, Any]] = []
@@ -291,7 +299,7 @@ class ArchitectureGraph:
         )
 
     @classmethod
-    def load(cls, project_root: Path) -> "ArchitectureGraph":
+    def load(cls, project_root: Path) -> ArchitectureGraph:
         from codegraph.annotator import load_graph1
         from codegraph.extractor import load_graph0
         from codegraph.workflow import load_workflow
@@ -315,11 +323,20 @@ class ArchitectureGraph:
                 system_data = json.loads(architecture_path.read_text(encoding="utf-8"))
                 if isinstance(system_data, dict):
                     system_metadata = {
-                        "subsystems": [str(item.get("name", "")) for item in system_data.get("subsystems", [])
-                                       if isinstance(item, dict) and item.get("name")],
+                        "subsystems": [
+                            str(item.get("name", ""))
+                            for item in system_data.get("subsystems", [])
+                            if isinstance(item, dict) and item.get("name")
+                        ],
                         "constraints": [
-                            {**dict(item), "constraint_type": item.get("constraint_type", item.get("type", "forbidden"))}
-                            for item in system_data.get("constraints", []) if isinstance(item, dict)
+                            {
+                                **dict(item),
+                                "constraint_type": item.get(
+                                    "constraint_type", item.get("type", "forbidden")
+                                ),
+                            }
+                            for item in system_data.get("constraints", [])
+                            if isinstance(item, dict)
                         ],
                     }
             except (OSError, json.JSONDecodeError):
@@ -332,11 +349,16 @@ class ArchitectureGraph:
             workflow_graph=workflow,
         )
         graph.metadata.update(system_metadata)
+        quality_path = resolve_path(project_root, GRAPHS_DIR, "build_quality.json")
+        if quality_path.exists():
+            graph.metadata["build_quality"] = json.loads(quality_path.read_text(encoding="utf-8"))
         if system_metadata:
             component_owners = {
                 str(component.get("module", "")): str(subsystem.get("name", ""))
-                for subsystem in system_data.get("subsystems", []) if isinstance(subsystem, dict)
-                for component in subsystem.get("components", []) if isinstance(component, dict)
+                for subsystem in system_data.get("subsystems", [])
+                if isinstance(subsystem, dict)
+                for component in subsystem.get("components", [])
+                if isinstance(component, dict)
                 if component.get("module") and subsystem.get("name")
             }
             for node in graph.nodes:
@@ -346,7 +368,7 @@ class ArchitectureGraph:
         return graph
 
     @classmethod
-    def from_planned(cls, current_graph: "ArchitectureGraph", change: Any) -> "ArchitectureGraph":
+    def from_planned(cls, current_graph: ArchitectureGraph, change: Any) -> ArchitectureGraph:
         """Return an isolated graph with a canonical ArchitectureChange applied.
 
         This is an in-memory projection only. It never writes source files or the
@@ -365,7 +387,9 @@ class ArchitectureGraph:
         predicted._workflow_graph_cache = None
         metadata = copy.deepcopy(predicted.metadata)
         subsystems = set(metadata.get("subsystems", []))
-        constraints = [dict(item) for item in metadata.get("constraints", []) if isinstance(item, dict)]
+        constraints = [
+            dict(item) for item in metadata.get("constraints", []) if isinstance(item, dict)
+        ]
 
         for operation in change.operations:
             if operation.op == OpType.ADD_SUBSYSTEM:
@@ -375,21 +399,30 @@ class ArchitectureGraph:
                 for node in list(predicted.nodes):
                     if node.get("subsystem") == operation.subsystem:
                         predicted.remove_node(str(node.get("id", "")))
-                constraints = [item for item in constraints
-                               if item.get("source") != operation.subsystem
-                               and item.get("target") != operation.subsystem]
+                constraints = [
+                    item
+                    for item in constraints
+                    if item.get("source") != operation.subsystem
+                    and item.get("target") != operation.subsystem
+                ]
             elif operation.op == OpType.ADD_COMPONENT:
                 node_id = operation.component
                 if not any(str(node.get("id", "")) == node_id for node in predicted.nodes):
-                    predicted.nodes.append({
-                        "id": node_id,
-                        "file": node_id,
-                        "line": 1,
-                        "body_hash": "",
-                        "type": "module",
-                        "subsystem": operation.component_subsystem,
-                        **({"name": operation.component_name} if operation.component_name else {}),
-                    })
+                    predicted.nodes.append(
+                        {
+                            "id": node_id,
+                            "file": node_id,
+                            "line": 1,
+                            "body_hash": "",
+                            "type": "module",
+                            "subsystem": operation.component_subsystem,
+                            **(
+                                {"name": operation.component_name}
+                                if operation.component_name
+                                else {}
+                            ),
+                        }
+                    )
                     predicted.node_types[node_id] = "module"
             elif operation.op == OpType.REMOVE_COMPONENT:
                 predicted.remove_node(operation.component)
@@ -407,10 +440,13 @@ class ArchitectureGraph:
             elif operation.op == OpType.REMOVE_EDGE:
                 edge_type = operation.edge_type or "call"
                 predicted.edges = [
-                    edge for edge in predicted.edges
-                    if not (str(edge.get("source", "")) == operation.source
-                            and str(edge.get("target", "")) == operation.target
-                            and str(edge.get("edge_type", "call")) == edge_type)
+                    edge
+                    for edge in predicted.edges
+                    if not (
+                        str(edge.get("source", "")) == operation.source
+                        and str(edge.get("target", "")) == operation.target
+                        and str(edge.get("edge_type", "call")) == edge_type
+                    )
                 ]
             elif operation.op in (OpType.ADD_CONSTRAINT, OpType.REMOVE_CONSTRAINT):
                 constraint = {
@@ -450,13 +486,16 @@ class ArchitectureGraph:
         # Validate the persisted artifact through its public loader before handing
         # it to downstream checks or reconciliation.
         round_trip = self.load_predicted(path)
-        if (round_trip.nodes != self.nodes or round_trip.edges != self.edges
-                or round_trip.metadata != self.metadata):
+        if (
+            round_trip.nodes != self.nodes
+            or round_trip.edges != self.edges
+            or round_trip.metadata != self.metadata
+        ):
             raise ValueError("predicted graph artifact failed round-trip validation")
         return path
 
     @classmethod
-    def load_predicted(cls, artifact_path: Path) -> "ArchitectureGraph":
+    def load_predicted(cls, artifact_path: Path) -> ArchitectureGraph:
         """Load the standalone artifact emitted by :meth:`save_predicted`."""
         payload = json.loads(artifact_path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or payload.get("predicted") is not True:
@@ -464,9 +503,13 @@ class ArchitectureGraph:
         nodes = payload.get("nodes")
         edges = payload.get("edges")
         metadata = payload.get("metadata", {})
-        if (not isinstance(nodes, list) or not all(isinstance(node, dict) for node in nodes)
-                or not isinstance(edges, list) or not all(isinstance(edge, dict) for edge in edges)
-                or not isinstance(metadata, dict)):
+        if (
+            not isinstance(nodes, list)
+            or not all(isinstance(node, dict) for node in nodes)
+            or not isinstance(edges, list)
+            or not all(isinstance(edge, dict) for edge in edges)
+            or not isinstance(metadata, dict)
+        ):
             raise ValueError(f"malformed predicted architecture graph: {artifact_path}")
         return cls(
             nodes=nodes,
@@ -503,7 +546,11 @@ class ArchitectureGraph:
         atomic_write(graph2_path, self.semantic_graph or {})
 
     def _sync_from_view_caches(self) -> None:
-        if self._structure_graph_cache is None and self._intent_graph_cache is None and self._workflow_graph_cache is None:
+        if (
+            self._structure_graph_cache is None
+            and self._intent_graph_cache is None
+            and self._workflow_graph_cache is None
+        ):
             return
 
         synchronized = ArchitectureGraph.from_views(

@@ -254,14 +254,15 @@
     ],
     "hubs": [
       {
-        "node_id": "orders.py::OrderService",
-        "score": 10.0,
-        "in_degree": 2,
-        "out_degree": 3,
-        "reach": 5,
+        "node_id": "payments.py::PaymentService",
+        "score": 3.0,
+        "in_degree": 3,
+        "out_degree": 2,
+        "reach": 2,
         "callers": [
-          "orders.py::OrderGateway",
-          "orders.py::OrderRepo"
+          "orders.py::OrderService",
+          "payments.py::PaymentGateway",
+          "payments.py::PaymentRepo"
         ]
       }
     ],
@@ -303,7 +304,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       },
       {
         "boundary_id": "payments_py_af3cb169",
@@ -315,7 +317,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       }
     ],
     "flows": [
@@ -346,6 +349,10 @@
       "untested_flow_count": 0,
       "orphan_test_count": 0,
       "ambiguous_test_count": 0
+    },
+    "reach_depth": 3,
+    "build_quality": {
+      "coverage_confidence": "normal"
     }
   }
 }

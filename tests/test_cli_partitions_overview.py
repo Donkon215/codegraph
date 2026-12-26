@@ -92,6 +92,16 @@ def test_build_writes_community_overview_artifact(tmp_path: Path, monkeypatch: p
     result = _invoke(["build"], tmp_path, monkeypatch)
     assert result.exit_code == 0, result.output
 
+    from codegraph.architecture_execution import load_execution_coverage
+
+    coverage = load_execution_coverage(tmp_path)
+    assert coverage is not None
+    assert coverage.reach_depth == 3
+    assert coverage.totals["boundary_count"] > 0
+    assert coverage.build_quality["unresolved_calls"] >= 0
+    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text())
+    assert quality["collisions"] == 0
+
     artifact = tmp_path / ARTIFACT
     assert artifact.exists(), f"artifact not written: {artifact}"
     data = json.loads(artifact.read_text(encoding="utf-8"))
@@ -105,6 +115,49 @@ def test_build_writes_community_overview_artifact(tmp_path: Path, monkeypatch: p
         assert "boundary_edges" in community
 
 
+def test_build_records_collision_and_affected_edges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "smoke"\nversion = "0.1.0"\n')
+    (tmp_path / "module with spaces.py").write_text(
+        "def repeated():\n    pass\ndef repeated():\n    pass\ndef caller():\n    repeated()\n"
+    )
+
+    result = _invoke(["build"], tmp_path, monkeypatch)
+    assert result.exit_code == 0, result.output
+    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text())
+    assert quality["collisions"] == 1
+    assert quality["collision_ids"] == [
+        "module with spaces.py::repeated → module with spaces.py::repeated[2]"
+    ]
+    assert quality["collision_affected_edges"] == 1
+
+
+def test_build_records_api_route_extraction_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from codegraph.extractors.api_routes import APIRouteExtractor
+
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "smoke"\nversion = "0.1.0"\n')
+    (tmp_path / "app.py").write_text("def run():\n    pass\n")
+
+    def fail_extraction(self):
+        raise ValueError("invalid route")
+
+    monkeypatch.setattr(APIRouteExtractor, "extract_all", fail_extraction)
+    result = _invoke(["build"], tmp_path, monkeypatch)
+    assert result.exit_code == 0, result.output
+    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text())
+    assert quality["extractor_warnings"] == [
+        {
+            "extractor": "unknown",
+            "file": "[API]",
+            "line": None,
+            "message": "API route extraction failed: invalid route",
+        }
+    ]
+
+
 def test_partitions_overview_save_persists_artifact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -114,7 +167,9 @@ def test_partitions_overview_save_persists_artifact(
     )
     _write_graph_views(tmp_path)
 
-    result = _invoke(["partitions", "--rebuild", "--overview", "--save", "--json"], tmp_path, monkeypatch)
+    result = _invoke(
+        ["partitions", "--rebuild", "--overview", "--save", "--json"], tmp_path, monkeypatch
+    )
     assert result.exit_code == 0, result.output
 
     artifact = tmp_path / ARTIFACT
@@ -124,9 +179,7 @@ def test_partitions_overview_save_persists_artifact(
     assert saved == printed
 
 
-def test_save_json_stdout_is_valid_json_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+def test_save_json_stdout_is_valid_json_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """``--save --json`` stdout is valid JSON only; the save notice is not
     emitted on stdout in JSON mode (machine-readable output stays clean)."""
     (tmp_path / "pyproject.toml").write_text(
@@ -134,7 +187,9 @@ def test_save_json_stdout_is_valid_json_only(
     )
     _write_graph_views(tmp_path)
 
-    result = _invoke(["partitions", "--rebuild", "--overview", "--save", "--json"], tmp_path, monkeypatch)
+    result = _invoke(
+        ["partitions", "--rebuild", "--overview", "--save", "--json"], tmp_path, monkeypatch
+    )
     assert result.exit_code == 0, result.output
     # stdout must be parseable as JSON and contain no save notice.
     data = json.loads(result.output)
@@ -144,9 +199,7 @@ def test_save_json_stdout_is_valid_json_only(
     assert (tmp_path / ARTIFACT).exists()
 
 
-def test_save_without_overview_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+def test_save_without_overview_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """``--save`` without ``--overview`` is rejected with a non-zero exit."""
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "smoke"\nversion = "0.1.0"\n', encoding="utf-8"
