@@ -11,10 +11,11 @@ import hashlib
 import io
 import json
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 from codegraph.constants import GRAPHS_DIR
 from codegraph.exceptions import IntentConflictError
@@ -256,18 +257,14 @@ def load_intent_file(file_path: Path) -> list[IntentProposal]:
     elif isinstance(raw, dict) and "intents" in raw:
         items = raw["intents"]
     else:
-        raise ValueError(
-            f"Expected a JSON array or object with 'intents' key in {file_path}"
-        )
+        raise ValueError(f"Expected a JSON array or object with 'intents' key in {file_path}")
 
     proposals: list[IntentProposal] = []
     for i, item in enumerate(items):
         if not isinstance(item, dict):
             raise ValueError(f"Item {i} is not an object in {file_path}")
         if "node" not in item or "intent" not in item:
-            raise ValueError(
-                f"Item {i} missing required 'node' and/or 'intent' in {file_path}"
-            )
+            raise ValueError(f"Item {i} missing required 'node' and/or 'intent' in {file_path}")
         proposals.append(IntentProposal.from_dict(item))
     return proposals
 
@@ -352,9 +349,7 @@ def restore_orphan(
             raise ValueError(f"Invalid orphan record: {orphan_id}")
         node_id = str(node_data["id"])
         if not graph0.has_node(node_id):
-            raise ValueError(
-                f"Cannot restore {node_id}: that exact node is not present in Graph_0"
-            )
+            raise ValueError(f"Cannot restore {node_id}: that exact node is not present in Graph_0")
         if graph1.has_node(node_id):
             raise IntentConflictError(node_id)
         restored = Graph1Node.from_dict(node_data)
@@ -364,10 +359,13 @@ def restore_orphan(
 
 
 def _save_orphan_records(project_root: Path, records: list[dict[str, Any]]) -> None:
-    atomic_write(orphan_store_path(project_root), {
-        "format_version": 1,
-        "records": records,
-    })
+    atomic_write(
+        orphan_store_path(project_root),
+        {
+            "format_version": 1,
+            "records": records,
+        },
+    )
 
 
 def _node_file(node_id: str) -> str:
@@ -409,6 +407,43 @@ def _stale_reason(
     return "excluded_by_discovery", rel
 
 
+def _refresh_orphan_records(
+    records: list[dict[str, Any]], graph0: Graph0, project_root: Path
+) -> bool:
+    """Classify archived annotations against the current source snapshot."""
+    changed = False
+    for record in records:
+        node_id = str(record.get("node", {}).get("id", ""))
+        reason, rel_path = _stale_reason(
+            node_id,
+            graph0,
+            None,
+            project_root,
+            (
+                str(record.get("last_seen_graph0", ""))
+                if record.get("last_seen_graph0") != "unknown"
+                else ""
+            ),
+        )
+        if graph0.has_node(node_id):
+            status = "resolved"
+        elif not (project_root / rel_path).is_file():
+            status = "vanished"
+        else:
+            status = "unresolved"
+        if reason == "unknown":
+            reason = (
+                "deleted_from_source"
+                if record.get("last_seen_graph0") not in ("", "unknown")
+                else "never_valid"
+            )
+        if record.get("status") != status or record.get("reason") != reason:
+            record["status"] = status
+            record["reason"] = reason
+            changed = True
+    return changed
+
+
 @dataclass
 class ReconcileReport:
     removed_count: int = 0
@@ -431,9 +466,6 @@ def reconcile_graph1(
     stale_ids = graph1.get_stale_nodes(g0_ids)
     report = ReconcileReport()
 
-    if not stale_ids:
-        return report
-
     if not graph0.nodes and previous_graph0 is not None and previous_graph0.nodes:
         logger.warning(
             "New Graph_0 is empty; preserving %d stale Graph_1 entries for review",
@@ -449,7 +481,10 @@ def reconcile_graph1(
         if node is None:
             continue
         reason, original_path = _stale_reason(
-            node_id, graph0, previous_graph0, project_root,
+            node_id,
+            graph0,
+            previous_graph0,
+            project_root,
             node.last_seen_graph0,
         )
         last_seen = node.last_seen_graph0
@@ -460,20 +495,24 @@ def reconcile_graph1(
         orphan_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
         if orphan_id in known:
             continue
-        additions.append({
-            "orphan_id": orphan_id,
-            "node": node.to_dict(),
-            "original_path": original_path,
-            "reason": reason,
-            "detected_at": iso_now(),
-            "last_seen_graph0": last_seen,
-            "status": "unresolved",
-        })
+        additions.append(
+            {
+                "orphan_id": orphan_id,
+                "node": node.to_dict(),
+                "original_path": original_path,
+                "reason": reason,
+                "detected_at": iso_now(),
+                "last_seen_graph0": last_seen,
+                "status": "unresolved",
+            }
+        )
         known.add(orphan_id)
 
-    if additions:
+    records.extend(additions)
+    refreshed = _refresh_orphan_records(records, graph0, project_root)
+    if additions or refreshed:
         # Validate and save before removing any source overlay entries.
-        _save_orphan_records(project_root, records + additions)
+        _save_orphan_records(project_root, records)
     report.archived_count = len(additions)
 
     for nid in stale_ids:
@@ -496,7 +535,11 @@ def prune_graph1(
         if node.id in g0_ids:
             continue
         reason, path = _stale_reason(
-            node.id, graph0, None, project_root, node.last_seen_graph0,
+            node.id,
+            graph0,
+            None,
+            project_root,
+            node.last_seen_graph0,
         )
         entries[node.id] = {
             "id": node.id,
@@ -766,9 +809,7 @@ def import_intents(file_path: Path, fmt: str = "json") -> list[IntentProposal]:
                 )
             tags_raw = row.get("tags", "")
             tags = [t.strip() for t in tags_raw.split(",") if t.strip()] if tags_raw else []
-            proposals.append(
-                IntentProposal(node=row["node_id"], intent=row["intent"], tags=tags)
-            )
+            proposals.append(IntentProposal(node=row["node_id"], intent=row["intent"], tags=tags))
         return proposals
 
     raise ValueError(f"Unsupported import format: {fmt}")
@@ -815,17 +856,17 @@ class Graph1Diff:
         if self.added:
             lines.append(f"Added ({len(self.added)}):")
             for e in self.added:
-                lines.append(f"  + {e.node_id}: \"{e.new_intent}\"")
+                lines.append(f'  + {e.node_id}: "{e.new_intent}"')
         if self.removed:
             lines.append(f"Removed ({len(self.removed)}):")
             for e in self.removed:
-                lines.append(f"  - {e.node_id}: \"{e.old_intent}\"")
+                lines.append(f'  - {e.node_id}: "{e.old_intent}"')
         if self.modified:
             lines.append(f"Modified ({len(self.modified)}):")
             for e in self.modified:
                 lines.append(f"  ~ {e.node_id}:")
-                lines.append(f"      old: \"{e.old_intent}\"")
-                lines.append(f"      new: \"{e.new_intent}\"")
+                lines.append(f'      old: "{e.old_intent}"')
+                lines.append(f'      new: "{e.new_intent}"')
         if not lines:
             lines.append("No changes.")
         return "\n".join(lines)
@@ -847,8 +888,10 @@ def diff_graph1(old: Graph1, new: Graph1) -> Graph1Diff:
             if on.intent != nn.intent:
                 result.modified.append(
                     Graph1DiffEntry(
-                        node_id=nid, change_type="modified",
-                        old_intent=on.intent, new_intent=nn.intent,
+                        node_id=nid,
+                        change_type="modified",
+                        old_intent=on.intent,
+                        new_intent=nn.intent,
                     )
                 )
 

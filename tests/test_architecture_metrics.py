@@ -41,11 +41,7 @@ def test_hub_reports_callers_with_direct_edges():
     assert hub is not None, f"core::Hub should be a hub, got {[h.node_id for h in hubs]}"
     assert set(hub.callers) == {"a::A", "b::B", "c::C"}
     # every listed caller has a direct edge to the hub
-    direct = {
-        (e["source"], e["target"])
-        for e in graph.edges
-        if e["target"] == "core::Hub"
-    }
+    direct = {(e["source"], e["target"]) for e in graph.edges if e["target"] == "core::Hub"}
     for caller in hub.callers:
         assert (caller, "core::Hub") in direct
 
@@ -86,7 +82,7 @@ def test_two_node_cycle_is_one_scc():
     assert len(cycles) == 1, f"expected one cycle component, got {cycles}"
     assert cycles[0].nodes == ["a::A", "b::B"]
     assert cycles[0].size == 2
-    assert { (e["source"], e["target"]) for e in cycles[0].edges } == {
+    assert {(e["source"], e["target"]) for e in cycles[0].edges} == {
         ("a::A", "b::B"),
         ("b::B", "a::A"),
     }
@@ -489,3 +485,19 @@ def test_save_report_roundtrip_is_byte_identical(tmp_path):
     assert first == second
     reparsed = json.loads(first)
     assert set(reparsed.keys()) == {"coupling", "cycles", "hubs", "bridges", "metadata"}
+
+
+def test_entry_points_do_not_outrank_depended_on_hubs():
+    graph = _graph(
+        _nodes("cli::entry", "core::hub", "caller::a", "caller::b", "leaf::x", "leaf::y"),
+        [
+            {"source": "cli::entry", "target": "core::hub", "edge_type": "call"},
+            {"source": "caller::a", "target": "core::hub", "edge_type": "call"},
+            {"source": "caller::b", "target": "core::hub", "edge_type": "call"},
+            {"source": "cli::entry", "target": "leaf::x", "edge_type": "call"},
+            {"source": "cli::entry", "target": "leaf::y", "edge_type": "call"},
+        ],
+    )
+    hubs = compute_hubs(graph)
+    assert hubs[0].node_id == "core::hub"
+    assert all(h.in_degree > 0 for h in hubs)

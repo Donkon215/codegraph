@@ -27,8 +27,10 @@ Written definition: ``docs/architecture-metrics.md``.
 
 from __future__ import annotations
 
+import json
 from collections import deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from codegraph.architecture_graph import ArchitectureGraph
@@ -37,6 +39,8 @@ from codegraph.index import IndexStore
 
 # Graph layer reserved for test code (codegraph.layers.LAYER_TEST == 4).
 _TEST_LAYER = 4
+COVERAGE_DEPTH = 3
+COVERAGE_PATH = Path(".codegraph") / "execution_coverage.json"
 
 
 @dataclass
@@ -47,6 +51,7 @@ class BoundaryCoverage:
     node_ids: List[str] = field(default_factory=list)
     covering_tests: List[str] = field(default_factory=list)
     coverage_status: str = "zero_coverage"  # covered | zero_coverage | missing_evidence
+    test_distances: Dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -56,6 +61,7 @@ class BoundaryCoverage:
             "covering_tests": list(self.covering_tests),
             "test_count": len(self.covering_tests),
             "coverage_status": self.coverage_status,
+            "test_distances": dict(sorted(self.test_distances.items())),
         }
 
 
@@ -95,6 +101,8 @@ class ExecutionCoverageMap:
     orphan_tests: List[str] = field(default_factory=list)
     ambiguous_tests: List[str] = field(default_factory=list)
     totals: Dict[str, int] = field(default_factory=dict)
+    reach_depth: int = COVERAGE_DEPTH
+    build_quality: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -104,42 +112,25 @@ class ExecutionCoverageMap:
             "orphan_tests": list(self.orphan_tests),
             "ambiguous_tests": list(self.ambiguous_tests),
             "totals": dict(self.totals),
+            "reach_depth": self.reach_depth,
+            "build_quality": dict(self.build_quality),
         }
 
 
-def _reachable_boundaries(
-    test: str,
-    graph: ArchitectureGraph,
-    node_to_boundary: Dict[str, str],
-) -> Set[str]:
-    """Return the architecture boundaries reachable from *test* through graph edges.
-
-    Traversal follows forward (callee) edges from *test*'s direct callees onward,
-    with cycle protection (a ``visited`` set) so circular call graphs terminate.
-    Neighbours are visited in sorted order so the result is deterministic for the
-    same graph. The test's own boundary is not counted unless re-reached through
-    a cycle; coverage is about calling *into* a boundary, not residing in one.
-
-    Attribution is derived from graph edges and layer-4 test-ness only: file
-    names and human-authored intent are never consulted.
-    """
-    reachable = _reachable_nodes(test, graph)
-    return {node_to_boundary[node] for node in reachable if node in node_to_boundary}
-
-
-def _reachable_nodes(test: str, graph: ArchitectureGraph) -> Set[str]:
-    """Return nodes reachable from a test through directed graph edges."""
-    visited: Set[str] = {test}
-    queue: deque[str] = deque(sorted(graph.adj_out.get(test, set())))
+def _reachable_nodes(test: str, graph: ArchitectureGraph, depth: int) -> Dict[str, int]:
+    """Minimum hop count to each node within the bounded directed traversal."""
+    distances: Dict[str, int] = {test: 0}
+    queue: deque[str] = deque([test])
     while queue:
         node = queue.popleft()
-        if node in visited:
+        if distances[node] >= depth:
             continue
-        visited.add(node)
         for nxt in sorted(graph.adj_out.get(node, set())):
-            if nxt not in visited:
+            if nxt not in distances:
+                distances[nxt] = distances[node] + 1
                 queue.append(nxt)
-    return visited - {test}
+    distances.pop(test)
+    return distances
 
 
 def map_execution_coverage(
@@ -147,6 +138,7 @@ def map_execution_coverage(
     index: IndexStore,
     *,
     partitions: Optional[GraphPartitions] = None,
+    reach_depth: int = COVERAGE_DEPTH,
 ) -> ExecutionCoverageMap:
     """Map execution-flow and test-coverage evidence to architecture boundaries.
 
@@ -165,15 +157,15 @@ def map_execution_coverage(
     Returns an advisory :class:`ExecutionCoverageMap`. Coverage gaps never
     block a build, an apply, or a simulation verdict.
     """
+    if reach_depth < 1:
+        raise ValueError("reach_depth must be positive")
     if partitions is None:
         partitions = build_partitions(graph)
 
     node_to_boundary: Dict[str, str] = dict(partitions.node_to_partition)
 
     graph_node_ids: Set[str] = {
-        str(node.get("id", "")).strip()
-        for node in graph.nodes
-        if str(node.get("id", "")).strip()
+        str(node.get("id", "")).strip() for node in graph.nodes if str(node.get("id", "")).strip()
     }
 
     # Test-coverage evidence: graph layer-4 test nodes, restricted to the graph.
@@ -189,22 +181,27 @@ def map_execution_coverage(
 
     evidence = "present" if test_nodes else "missing"
 
-    # Test -> boundaries: a test covers every boundary it can reach through the
-    # graph (direct call or transitive via helpers), with edges determining
-    # attribution -- never file names or intent. Deterministic BFS with cycle
-    # protection (see _reachable_boundaries).
-    boundary_tests: Dict[str, Set[str]] = {pid: set() for pid in partitions.partitions}
-    reachable_by_test: Dict[str, Set[str]] = {}
+    # Minimum hop distance to a boundary is the shortest test-to-node path.
+    boundary_distances: Dict[str, Dict[str, int]] = {pid: {} for pid in partitions.partitions}
+    reachable_by_test: Dict[str, Dict[str, int]] = {}
     for test in sorted(test_nodes):
-        reachable_by_test[test] = _reachable_nodes(test, graph)
-        for boundary in _reachable_boundaries(test, graph, node_to_boundary):
-            boundary_tests.setdefault(boundary, set()).add(test)
+        distances = _reachable_nodes(test, graph, reach_depth)
+        reachable_by_test[test] = distances
+        for node, distance in distances.items():
+            boundary = node_to_boundary.get(node)
+            if boundary:
+                previous = boundary_distances.setdefault(boundary, {}).get(test)
+                if previous is None or distance < previous:
+                    boundary_distances[boundary][test] = distance
+
+    quality = dict(graph.metadata.get("build_quality", {}))
+    low_confidence = quality.get("unresolved_calls", 0) > quality.get("resolved_static_calls", 0)
 
     # Per-boundary coverage: every boundary listed explicitly, zero coverage kept.
     boundaries: List[BoundaryCoverage] = []
     for pid in sorted(partitions.partitions):
         partition = partitions.partitions[pid]
-        tests = sorted(boundary_tests.get(pid, set()))
+        tests = sorted(boundary_distances.get(pid, {}))
         node_ids = sorted(partition.nodes)
         if evidence == "missing":
             status = "missing_evidence"
@@ -218,18 +215,17 @@ def map_execution_coverage(
                 node_ids=node_ids,
                 covering_tests=tests,
                 coverage_status=status,
+                test_distances=boundary_distances.get(pid, {}),
             )
         )
 
     # Ambiguity: a test attributable to more than one boundary is recorded, not
     # resolved silently.
     test_to_boundaries: Dict[str, Set[str]] = {}
-    for pid, tests in boundary_tests.items():
+    for pid, tests in boundary_distances.items():
         for test in tests:
             test_to_boundaries.setdefault(test, set()).add(pid)
-    ambiguous_tests = sorted(
-        test for test, bds in test_to_boundaries.items() if len(bds) > 1
-    )
+    ambiguous_tests = sorted(test for test, bds in test_to_boundaries.items() if len(bds) > 1)
 
     # Orphan tests: graph test nodes that reach no boundary.
     if evidence == "missing":
@@ -256,7 +252,9 @@ def map_execution_coverage(
             # having unrelated tests somewhere on both boundary sides is not
             # evidence that the crossing is exercised.
             tests_source = sorted(
-                test for test, reachable in reachable_by_test.items() if source in reachable
+                test
+                for test, reachable in reachable_by_test.items()
+                if source in reachable and reachable[source] < reach_depth
             )
             tests_target = sorted(
                 test for test, reachable in reachable_by_test.items() if target in reachable
@@ -310,4 +308,43 @@ def map_execution_coverage(
         orphan_tests=orphan_tests,
         ambiguous_tests=ambiguous_tests,
         totals=totals,
+        reach_depth=reach_depth,
+        build_quality={**quality, "coverage_confidence": "limited" if low_confidence else "normal"},
+    )
+
+
+def save_execution_coverage(project_root: Path, coverage: ExecutionCoverageMap) -> Path:
+    """Write a reproducible architecture coverage artifact."""
+    path = project_root / COVERAGE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(coverage.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return path
+
+
+def load_execution_coverage(project_root: Path) -> Optional[ExecutionCoverageMap]:
+    """Load a previously saved coverage map, if one exists."""
+    path = project_root / COVERAGE_PATH
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return ExecutionCoverageMap(
+        evidence=data["evidence"],
+        boundaries=[
+            BoundaryCoverage(
+                boundary_id=row["boundary_id"],
+                node_ids=row["node_ids"],
+                covering_tests=row["covering_tests"],
+                coverage_status=row["coverage_status"],
+                test_distances=row.get("test_distances", {}),
+            )
+            for row in data["boundaries"]
+        ],
+        flows=[FlowCoverage(**row) for row in data["flows"]],
+        orphan_tests=data["orphan_tests"],
+        ambiguous_tests=data["ambiguous_tests"],
+        totals=data["totals"],
+        reach_depth=data["reach_depth"],
+        build_quality=data.get("build_quality", {}),
     )

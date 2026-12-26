@@ -64,7 +64,10 @@ def _assert_stale_references_removed(repo: Path, reason: str) -> None:
         resolve_path(repo, "graphs", "graph_module.json").read_text(encoding="utf-8")
     )
     assert "gone.py" not in {node["id"] for node in module["nodes"]}
-    assert all("gone.py" not in edge["source"] and "gone.py" not in edge["target"] for edge in module["edges"])
+    assert all(
+        "gone.py" not in edge["source"] and "gone.py" not in edge["target"]
+        for edge in module["edges"]
+    )
 
     system_layers = json.loads(
         resolve_path(repo, "architecture", "system_layers.json").read_text(encoding="utf-8")
@@ -78,9 +81,14 @@ def _assert_stale_references_removed(repo: Path, reason: str) -> None:
     finally:
         conn.close()
     consistency = subprocess.run(
-        [sys.executable, "-c", "from codegraph.index_maintenance import check_index_consistency; "
-         "from pathlib import Path; import sys; errors = check_index_consistency(Path(sys.argv[1])); "
-         "print(errors); sys.exit(bool(errors))", str(repo)],
+        [
+            sys.executable,
+            "-c",
+            "from codegraph.index_maintenance import check_index_consistency; "
+            "from pathlib import Path; import sys; errors = check_index_consistency(Path(sys.argv[1])); "
+            "print(errors); sys.exit(bool(errors))",
+            str(repo),
+        ],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -97,16 +105,23 @@ def _assert_stale_references_removed(repo: Path, reason: str) -> None:
     assert record["node"]["intent"] == "preserve this human-authored purpose"
 
     prune_output = _cg(repo, "prune")
-    assert NODE_ID in prune_output
-    assert reason in prune_output
-    assert "nothing deleted" in prune_output
+    if reason == "deleted_from_source":
+        assert record["status"] == "vanished"
+        assert "No stale entries" in prune_output
+    else:
+        assert record["status"] == "unresolved"
+        assert NODE_ID in prune_output
+        assert reason in prune_output
+        assert "nothing deleted" in prune_output
 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
     [("delete", "deleted_from_source"), ("ignore", "excluded_by_discovery")],
 )
-def test_full_build_reconciles_all_derived_graphs_and_preserves_intent(change: str, reason: str) -> None:
+def test_full_build_reconciles_all_derived_graphs_and_preserves_intent(
+    change: str, reason: str
+) -> None:
     with tempfile.TemporaryDirectory(prefix=".test_reconcile_build_", dir=CODEGRAPH) as folder:
         repo = Path(folder)
         _write_project(repo)
@@ -114,9 +129,12 @@ def test_full_build_reconciles_all_derived_graphs_and_preserves_intent(change: s
         _cg(
             repo,
             "annotate",
-            "--node", NODE_ID,
-            "--intent", "preserve this human-authored purpose",
-            "--author", "human",
+            "--node",
+            NODE_ID,
+            "--intent",
+            "preserve this human-authored purpose",
+            "--author",
+            "human",
         )
 
         if change == "delete":

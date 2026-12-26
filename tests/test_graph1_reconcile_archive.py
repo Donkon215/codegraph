@@ -36,7 +36,9 @@ def test_prune_reports_reasons_and_never_mutates_graph1(tmp_path: Path) -> None:
     (tmp_path / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
     live = _node("live.py::live", "live.py")
     deleted = Graph1Node(id="gone.py::gone", intent="preserve this intent", last_seen_graph0="v1")
-    ignored = Graph1Node(id="ignored.py::ignored", intent="preserve this too", last_seen_graph0="v1")
+    ignored = Graph1Node(
+        id="ignored.py::ignored", intent="preserve this too", last_seen_graph0="v1"
+    )
     never_valid = Graph1Node(id="live.py::typo", last_seen_graph0="")
     graph1 = Graph1(nodes=[deleted, ignored, never_valid])
     before = graph1.to_json()
@@ -60,16 +62,20 @@ def test_reconcile_archives_annotations_before_removing_stale_overlay(tmp_path: 
     previous = _g0(old_node, extracted_at="2026-10-14T08:30:00Z")
     old_file.unlink()
     current = _g0(_node("keep.py::keep", "keep.py"), extracted_at="2026-10-15T08:30:00Z")
-    graph1 = Graph1(nodes=[Graph1Node(
-        id=old_node.id,
-        intent="keep the human meaning",
-        intent_author="human",
-        intent_version=3,
-        intent_timestamp="2026-10-10T00:00:00Z",
-        tags=["billing"],
-        arch_layer="service",
-        last_seen_graph0=previous.extracted_at,
-    )])
+    graph1 = Graph1(
+        nodes=[
+            Graph1Node(
+                id=old_node.id,
+                intent="keep the human meaning",
+                intent_author="human",
+                intent_version=3,
+                intent_timestamp="2026-10-10T00:00:00Z",
+                tags=["billing"],
+                arch_layer="service",
+                last_seen_graph0=previous.extracted_at,
+            )
+        ]
+    )
 
     report = reconcile_graph1(current, graph1, tmp_path, previous)
 
@@ -85,14 +91,10 @@ def test_reconcile_archives_annotations_before_removing_stale_overlay(tmp_path: 
     assert record["original_path"] == "deleted.py"
     assert record["last_seen_graph0"] == previous.extracted_at
     assert record["detected_at"]
+    assert record["status"] == "vanished"
 
     report = prune_graph1(current, graph1, tmp_path)
-    assert report.entries == [{
-        "id": old_node.id,
-        "file": "deleted.py",
-        "reason": "deleted_from_source",
-        "last_seen_graph0": previous.extracted_at,
-    }]
+    assert report.entries == []
 
 
 def test_reconcile_is_idempotent_and_restore_requires_exact_live_node(tmp_path: Path) -> None:
@@ -134,7 +136,10 @@ def test_empty_graph0_and_malformed_archive_do_not_remove_annotations(tmp_path: 
     graph1 = Graph1(nodes=[Graph1Node(id=node.id, intent="do not lose me")])
 
     empty_report = reconcile_graph1(
-        _g0(extracted_at="2026-10-16T12:00:00Z"), graph1, tmp_path, previous,
+        _g0(extracted_at="2026-10-16T12:00:00Z"),
+        graph1,
+        tmp_path,
+        previous,
     )
     assert empty_report.removed_count == 0
     assert graph1.has_node(node.id)
@@ -145,6 +150,27 @@ def test_empty_graph0_and_malformed_archive_do_not_remove_annotations(tmp_path: 
     archive.write_text("{broken", encoding="utf-8")
     with pytest.raises(json.JSONDecodeError):
         reconcile_graph1(
-            _g0(_node("keep.py::keep", "keep.py")), graph1, tmp_path, previous,
+            _g0(_node("keep.py::keep", "keep.py")),
+            graph1,
+            tmp_path,
+            previous,
         )
     assert graph1.has_node(node.id)
+
+
+def test_archive_reverified_when_source_returns(tmp_path: Path) -> None:
+    node = _node("return.py::task", "return.py")
+    previous = _g0(node)
+    current = _g0(_node("keep.py::keep", "keep.py"))
+    graph1 = Graph1(nodes=[Graph1Node(id=node.id, intent="human annotation")])
+    reconcile_graph1(current, graph1, tmp_path, previous)
+    assert list_orphans(tmp_path)[0]["status"] == "vanished"
+
+    (tmp_path / "return.py").write_text("def task(): pass\n", encoding="utf-8")
+    reconcile_graph1(current, graph1, tmp_path)
+    assert list_orphans(tmp_path)[0]["status"] == "unresolved"
+    assert prune_graph1(current, graph1, tmp_path).stale_count == 1
+
+    reconcile_graph1(_g0(node, _node("keep.py::keep", "keep.py")), graph1, tmp_path)
+    assert list_orphans(tmp_path)[0]["status"] == "resolved"
+    assert prune_graph1(_g0(node), graph1, tmp_path).stale_count == 0

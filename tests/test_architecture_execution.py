@@ -12,10 +12,11 @@ from types import SimpleNamespace
 
 from codegraph.architecture_execution import (
     ExecutionCoverageMap,
+    load_execution_coverage,
     map_execution_coverage,
+    save_execution_coverage,
 )
 from codegraph.architecture_graph import ArchitectureGraph
-from codegraph.graph_partitioning import GraphPartitions, Partition
 from codegraph.graph_partitioning import GraphPartitions, Partition
 
 
@@ -33,27 +34,84 @@ def _graph() -> ArchitectureGraph:
 
     return ArchitectureGraph(
         nodes=[
-            {"id": "payments.py::PaymentService", "file": "payments.py", "type": "function", "line": 1},
-            {"id": "payments.py::PaymentRepo", "file": "payments.py", "type": "function", "line": 1},
+            {
+                "id": "payments.py::PaymentService",
+                "file": "payments.py",
+                "type": "function",
+                "line": 1,
+            },
+            {
+                "id": "payments.py::PaymentRepo",
+                "file": "payments.py",
+                "type": "function",
+                "line": 1,
+            },
             {"id": "orders.py::OrderService", "file": "orders.py", "type": "function", "line": 1},
             {"id": "orders.py::OrderRepo", "file": "orders.py", "type": "function", "line": 1},
-            {"id": "tests/test_payments.py::test_pay", "file": "tests/test_payments.py", "type": "function", "line": 1},
-            {"id": "tests/test_orders.py::test_order", "file": "tests/test_orders.py", "type": "function", "line": 1},
-            {"id": "tests/test_orphan.py::test_orphan", "file": "tests/test_orphan.py", "type": "function", "line": 1},
+            {
+                "id": "tests/test_payments.py::test_pay",
+                "file": "tests/test_payments.py",
+                "type": "function",
+                "line": 1,
+            },
+            {
+                "id": "tests/test_orders.py::test_order",
+                "file": "tests/test_orders.py",
+                "type": "function",
+                "line": 1,
+            },
+            {
+                "id": "tests/test_orphan.py::test_orphan",
+                "file": "tests/test_orphan.py",
+                "type": "function",
+                "line": 1,
+            },
         ],
         edges=[
             # test_pay exercises the payments boundary.
-            {"source": "tests/test_payments.py::test_pay", "target": "payments.py::PaymentService", "edge_type": "call"},
+            {
+                "source": "tests/test_payments.py::test_pay",
+                "target": "payments.py::PaymentService",
+                "edge_type": "call",
+            },
             # test_order exercises the orders boundary.
-            {"source": "tests/test_orders.py::test_order", "target": "orders.py::OrderService", "edge_type": "call"},
+            {
+                "source": "tests/test_orders.py::test_order",
+                "target": "orders.py::OrderService",
+                "edge_type": "call",
+            },
             # Boundary-crossing execution flows (both directions).
-            {"source": "payments.py::PaymentService", "target": "orders.py::OrderService", "edge_type": "call"},
-            {"source": "orders.py::OrderRepo", "target": "payments.py::PaymentRepo", "edge_type": "call"},
+            {
+                "source": "payments.py::PaymentService",
+                "target": "orders.py::OrderService",
+                "edge_type": "call",
+            },
+            {
+                "source": "orders.py::OrderRepo",
+                "target": "payments.py::PaymentRepo",
+                "edge_type": "call",
+            },
             # Internal edges keep the two production communities cohesive.
-            {"source": "payments.py::PaymentService", "target": "payments.py::PaymentRepo", "edge_type": "call"},
-            {"source": "payments.py::PaymentRepo", "target": "payments.py::PaymentService", "edge_type": "call"},
-            {"source": "orders.py::OrderService", "target": "orders.py::OrderRepo", "edge_type": "call"},
-            {"source": "orders.py::OrderRepo", "target": "orders.py::OrderService", "edge_type": "call"},
+            {
+                "source": "payments.py::PaymentService",
+                "target": "payments.py::PaymentRepo",
+                "edge_type": "call",
+            },
+            {
+                "source": "payments.py::PaymentRepo",
+                "target": "payments.py::PaymentService",
+                "edge_type": "call",
+            },
+            {
+                "source": "orders.py::OrderService",
+                "target": "orders.py::OrderRepo",
+                "edge_type": "call",
+            },
+            {
+                "source": "orders.py::OrderRepo",
+                "target": "orders.py::OrderService",
+                "edge_type": "call",
+            },
             # test_orphan reaches no production boundary -> orphan test.
         ],
     )
@@ -130,17 +188,24 @@ def test_exact_coverage_map_matches_fixture() -> None:
         "boundary_payments",
         "boundary_orders",
     ]
-    # Both tests reach both sides (transitively), so covered.
-    assert flows["payments.py::PaymentService->orders.py::OrderService"].coverage_status == "covered"
+    # Both boundaries have evidence, but only paths within the depth limit count.
+    assert (
+        flows["payments.py::PaymentService->orders.py::OrderService"].coverage_status == "covered"
+    )
     assert flows["payments.py::PaymentService->orders.py::OrderService"].tests_covering_flow == [
-        "tests/test_orders.py::test_order",
         "tests/test_payments.py::test_pay",
     ]
     assert flows["orders.py::OrderRepo->payments.py::PaymentRepo"].coverage_status == "covered"
     # Tests on only one side of the boundary crossing -> one_sided (reported
     # separately from a flow with no tests at all).
-    assert flows["tests/test_payments.py::test_pay->payments.py::PaymentService"].coverage_status == "one_sided"
-    assert flows["tests/test_orders.py::test_order->orders.py::OrderService"].coverage_status == "one_sided"
+    assert (
+        flows["tests/test_payments.py::test_pay->payments.py::PaymentService"].coverage_status
+        == "one_sided"
+    )
+    assert (
+        flows["tests/test_orders.py::test_order->orders.py::OrderService"].coverage_status
+        == "one_sided"
+    )
 
     # Orphan test reported explicitly, not silently discarded.
     assert result.orphan_tests == ["tests/test_orphan.py::test_orphan"]
@@ -166,7 +231,14 @@ def test_exact_coverage_map_matches_fixture() -> None:
     data = result.to_dict()
     assert data["evidence"] == "present"
     assert set(data) == {
-        "evidence", "boundaries", "flows", "orphan_tests", "ambiguous_tests", "totals",
+        "evidence",
+        "boundaries",
+        "flows",
+        "orphan_tests",
+        "ambiguous_tests",
+        "totals",
+        "reach_depth",
+        "build_quality",
     }
 
 
@@ -215,8 +287,16 @@ def test_ambiguous_multi_boundary_test_is_recorded() -> None:
     graph = ArchitectureGraph(
         nodes=graph.nodes,
         edges=[
-            {"source": "tests/test_payments.py::test_pay", "target": "payments.py::PaymentService", "edge_type": "call"},
-            {"source": "tests/test_payments.py::test_pay", "target": "orders.py::OrderService", "edge_type": "call"},
+            {
+                "source": "tests/test_payments.py::test_pay",
+                "target": "payments.py::PaymentService",
+                "edge_type": "call",
+            },
+            {
+                "source": "tests/test_payments.py::test_pay",
+                "target": "orders.py::OrderService",
+                "edge_type": "call",
+            },
         ],
     )
     result = map_execution_coverage(graph, index, partitions=_partitions())
@@ -234,8 +314,10 @@ def test_unrelated_tests_on_both_boundaries_do_not_cover_crossing() -> None:
     test_source = "tests/test_source.py::test_source"
     test_target = "tests/test_target.py::test_target"
     graph = ArchitectureGraph(
-        nodes=[{"id": nid, "file": nid.split("::")[0], "type": "function", "line": 1}
-               for nid in (source, source_helper, target, test_source, test_target)],
+        nodes=[
+            {"id": nid, "file": nid.split("::")[0], "type": "function", "line": 1}
+            for nid in (source, source_helper, target, test_source, test_target)
+        ],
         edges=[
             {"source": test_source, "target": source_helper, "edge_type": "call"},
             {"source": test_target, "target": target, "edge_type": "call"},
@@ -296,7 +378,12 @@ def test_transitive_reach_through_unmapped_helper() -> None:
     boundary transitively; edges, not direct adjacency, determine attribution."""
     graph = ArchitectureGraph(
         nodes=[
-            {"id": "payments.py::PaymentService", "file": "payments.py", "type": "function", "line": 1},
+            {
+                "id": "payments.py::PaymentService",
+                "file": "payments.py",
+                "type": "function",
+                "line": 1,
+            },
             {"id": "helpers.py::Helper", "file": "helpers.py", "type": "function", "line": 1},
             {"id": "orders.py::OrderService", "file": "orders.py", "type": "function", "line": 1},
             {"id": "orders.py::OrderRepo", "file": "orders.py", "type": "function", "line": 1},
@@ -306,11 +393,27 @@ def test_transitive_reach_through_unmapped_helper() -> None:
         ],
         edges=[
             # test_helper -> Helper (no boundary) -> PaymentService (boundary_payments)
-            {"source": "tests/t.py::test_helper", "target": "helpers.py::Helper", "edge_type": "call"},
-            {"source": "helpers.py::Helper", "target": "payments.py::PaymentService", "edge_type": "call"},
+            {
+                "source": "tests/t.py::test_helper",
+                "target": "helpers.py::Helper",
+                "edge_type": "call",
+            },
+            {
+                "source": "helpers.py::Helper",
+                "target": "payments.py::PaymentService",
+                "edge_type": "call",
+            },
             # untested boundary-crossing flow: orders -> legacy
-            {"source": "orders.py::OrderService", "target": "legacy.py::Legacy", "edge_type": "call"},
-            {"source": "orders.py::OrderService", "target": "orders.py::OrderRepo", "edge_type": "call"},
+            {
+                "source": "orders.py::OrderService",
+                "target": "legacy.py::Legacy",
+                "edge_type": "call",
+            },
+            {
+                "source": "orders.py::OrderService",
+                "target": "orders.py::OrderRepo",
+                "edge_type": "call",
+            },
         ],
     )
     index = _index({"tests/t.py::test_helper", "tests/t.py::test_orphan"})
@@ -353,16 +456,39 @@ def test_layer_and_edges_not_file_names_determine_attribution() -> None:
     comes from graph layer and edges alone; naming and intent are unused."""
     graph = ArchitectureGraph(
         nodes=[
-            {"id": "payments.py::PaymentService", "file": "payments.py", "type": "function", "line": 1},
+            {
+                "id": "payments.py::PaymentService",
+                "file": "payments.py",
+                "type": "function",
+                "line": 1,
+            },
             {"id": "orders.py::OrderService", "file": "orders.py", "type": "function", "line": 1},
             # Misleading name: looks like a non-test, but is layer 4 -> a test.
-            {"id": "src/not_a_test.py::verify", "file": "src/not_a_test.py", "type": "function", "line": 1},
+            {
+                "id": "src/not_a_test.py::verify",
+                "file": "src/not_a_test.py",
+                "type": "function",
+                "line": 1,
+            },
             # Misleading name: looks like a test, but is layer 3 -> not a test.
-            {"id": "tests/test_real.py::setup", "file": "tests/test_real.py", "type": "function", "line": 1},
+            {
+                "id": "tests/test_real.py::setup",
+                "file": "tests/test_real.py",
+                "type": "function",
+                "line": 1,
+            },
         ],
         edges=[
-            {"source": "src/not_a_test.py::verify", "target": "payments.py::PaymentService", "edge_type": "call"},
-            {"source": "tests/test_real.py::setup", "target": "orders.py::OrderService", "edge_type": "call"},
+            {
+                "source": "src/not_a_test.py::verify",
+                "target": "payments.py::PaymentService",
+                "edge_type": "call",
+            },
+            {
+                "source": "tests/test_real.py::setup",
+                "target": "orders.py::OrderService",
+                "edge_type": "call",
+            },
         ],
     )
     # Layer 4 determines test-ness: only ``verify`` is a test, despite the names.
@@ -390,3 +516,32 @@ def test_layer_and_edges_not_file_names_determine_attribution() -> None:
 
     # Deterministic under repeat runs.
     assert result.to_dict() == map_execution_coverage(graph, index, partitions=partitions).to_dict()
+
+
+def test_depth_bound_and_saved_fixture(tmp_path):
+    graph = _graph()
+    index = _index({"tests/test_payments.py::test_pay"})
+    partitions = _partitions()
+    short = map_execution_coverage(graph, index, partitions=partitions, reach_depth=1)
+    longer = map_execution_coverage(graph, index, partitions=partitions, reach_depth=2)
+    assert short.reach_depth == 1
+    assert (
+        next(b for b in short.boundaries if b.boundary_id == "boundary_orders").coverage_status
+        == "zero_coverage"
+    )
+    orders = next(b for b in longer.boundaries if b.boundary_id == "boundary_orders")
+    assert orders.test_distances == {"tests/test_payments.py::test_pay": 2}
+    path = save_execution_coverage(tmp_path, longer)
+    first = path.read_bytes()
+    assert load_execution_coverage(tmp_path).to_dict() == longer.to_dict()
+    save_execution_coverage(tmp_path, longer)
+    assert path.read_bytes() == first
+
+
+def test_missing_edges_are_not_reported_as_confident_zero_coverage():
+    graph = _graph()
+    graph.metadata["build_quality"] = {"unresolved_calls": 9, "resolved_static_calls": 2}
+    result = map_execution_coverage(graph, _index(set()), partitions=_partitions())
+    assert result.build_quality["coverage_confidence"] == "limited"
+    assert result.build_quality["unresolved_calls"] == 9
+    assert result.boundaries[0].coverage_status == "missing_evidence"

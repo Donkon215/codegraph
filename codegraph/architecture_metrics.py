@@ -296,9 +296,7 @@ def compute_cycles(graph: ArchitectureGraph) -> List[CycleComponent]:
         # Stable deterministic order: full-record JSON key keeps parallel
         # records distinguishable while remaining reproducible.
         edges.sort(key=lambda edge: json.dumps(edge, sort_keys=True))
-        result.append(
-            CycleComponent(nodes=component, size=len(component), edges=edges)
-        )
+        result.append(CycleComponent(nodes=component, size=len(component), edges=edges))
     return result
 
 
@@ -354,7 +352,8 @@ def compute_hubs(
 ) -> List[HubMetric]:
     """Hub nodes in the top band of centrality.
 
-    ``score(n) = in_degree(n) + out_degree(n) + bounded_reach(n)``. The top
+    ``score(n) = in_degree(n)``. Out-degree and bounded reach are reported
+    separately as context, not ranked as inbound dependencies. The top
     band is the top ``hub_band`` fraction of nodes, ties at the cutoff included,
     ordered by descending score then ascending node id. Each hub reports its
     direct callers (in-neighbors) as evidence.
@@ -376,12 +375,12 @@ def compute_hubs(
         if target:
             in_degree[target] = in_degree.get(target, 0) + 1
     reach = {nid: _bounded_reach(nid, adj_out, reach_depth) for nid in nodes}
-    score = {
-        nid: in_degree[nid] + out_degree[nid] + reach[nid] for nid in nodes
-    }
+    score = {nid: in_degree[nid] for nid in nodes}
 
-    ranked = sorted(nodes, key=lambda nid: (-score[nid], nid))
-    count = len(nodes)
+    ranked = sorted(
+        (nid for nid in nodes if in_degree[nid] > 0), key=lambda nid: (-score[nid], nid)
+    )
+    count = len(ranked)
     band_size = max(1, math.ceil(hub_band * count)) if count else 0
     if band_size >= count:
         cutoff_score = None
@@ -472,9 +471,7 @@ def _bfs_component_excluding(
     return seen
 
 
-def _tarjan_bridge_candidates(
-    nodes: List[str], adj: Dict[str, Set[str]]
-) -> List[Tuple[str, str]]:
+def _tarjan_bridge_candidates(nodes: List[str], adj: Dict[str, Set[str]]) -> List[Tuple[str, str]]:
     """Iterative Tarjan pass on the simple undirected graph.
 
     Returns tree edges ``(parent, node)`` where ``low[node] > discovery[parent]``.
@@ -493,9 +490,7 @@ def _tarjan_bridge_candidates(
         discovery[start] = low[start] = timer
         timer += 1
         # frame: [node, parent, neighbor iterator]
-        stack: List[List[Any]] = [
-            [start, None, iter(sorted(adj.get(start, ())))]
-        ]
+        stack: List[List[Any]] = [[start, None, iter(sorted(adj.get(start, ())))]]
         while stack:
             frame = stack[-1]
             node, parent, it = frame[0], frame[1], frame[2]
@@ -632,6 +627,7 @@ def compute_architecture_metrics(
             "bridge_count": len(bridges),
             "reach_depth": reach_depth,
             "hub_band": hub_band,
+            "build_quality": dict(graph.metadata.get("build_quality", {})),
         },
     )
     logger.info(
@@ -644,9 +640,7 @@ def compute_architecture_metrics(
     return report
 
 
-def save_report(
-    project_root: Path, report: ArchitectureMetricsReport
-) -> Path:
+def save_report(project_root: Path, report: ArchitectureMetricsReport) -> Path:
     """Persist the metrics report as JSON (advisory output only).
 
     Written with ``sort_keys=True`` and no timestamps so output is byte-identical
@@ -670,9 +664,7 @@ def load_report(project_root: Path) -> Optional[ArchitectureMetricsReport]:
     except (json.JSONDecodeError, OSError):
         return None
     return ArchitectureMetricsReport(
-        coupling=[
-            ModuleCoupling(**item) for item in data.get("coupling", [])
-        ],
+        coupling=[ModuleCoupling(**item) for item in data.get("coupling", [])],
         cycles=[CycleComponent(**item) for item in data.get("cycles", [])],
         hubs=[HubMetric(**item) for item in data.get("hubs", [])],
         bridges=[BridgeMetric(**item) for item in data.get("bridges", [])],

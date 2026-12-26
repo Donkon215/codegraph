@@ -175,7 +175,7 @@
     "hubs": [
       {
         "node_id": "src/payments/service.py::PaymentService",
-        "score": 5.0,
+        "score": 2.0,
         "in_degree": 2,
         "out_degree": 1,
         "reach": 2,
@@ -222,7 +222,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       }
     ],
     "flows": [],
@@ -239,6 +240,10 @@
       "untested_flow_count": 0,
       "orphan_test_count": 0,
       "ambiguous_test_count": 0
+    },
+    "reach_depth": 3,
+    "build_quality": {
+      "coverage_confidence": "normal"
     }
   }
 }

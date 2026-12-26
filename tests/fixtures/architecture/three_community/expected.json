@@ -282,14 +282,15 @@
     ],
     "hubs": [
       {
-        "node_id": "src/payments/payments.py::PaymentService",
-        "score": 10.0,
-        "in_degree": 2,
-        "out_degree": 3,
-        "reach": 5,
+        "node_id": "src/orders/orders.py::OrderService",
+        "score": 3.0,
+        "in_degree": 3,
+        "out_degree": 2,
+        "reach": 2,
         "callers": [
-          "src/payments/payments.py::PaymentGateway",
-          "src/payments/payments.py::PaymentRepo"
+          "src/orders/orders.py::OrderGateway",
+          "src/orders/orders.py::OrderRepo",
+          "src/payments/payments.py::PaymentService"
         ]
       }
     ],
@@ -331,7 +332,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       },
       {
         "boundary_id": "src_payments_payments_py_4a1f559d",
@@ -343,7 +345,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       },
       {
         "boundary_id": "src_reports_reports_py_5771c37c",
@@ -353,7 +356,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       }
     ],
     "flows": [
@@ -384,6 +388,10 @@
       "untested_flow_count": 0,
       "orphan_test_count": 0,
       "ambiguous_test_count": 0
+    },
+    "reach_depth": 3,
+    "build_quality": {
+      "coverage_confidence": "normal"
     }
   }
 }

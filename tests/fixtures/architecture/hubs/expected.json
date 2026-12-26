@@ -262,7 +262,8 @@
         ],
         "covering_tests": [],
         "test_count": 0,
-        "coverage_status": "missing_evidence"
+        "coverage_status": "missing_evidence",
+        "test_distances": {}
       }
     ],
     "flows": [],
@@ -279,6 +280,10 @@
       "untested_flow_count": 0,
       "orphan_test_count": 0,
       "ambiguous_test_count": 0
+    },
+    "reach_depth": 3,
+    "build_quality": {
+      "coverage_confidence": "normal"
     }
   }
 }
