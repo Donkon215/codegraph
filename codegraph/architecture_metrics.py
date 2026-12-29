@@ -22,9 +22,11 @@ Coupling (module level)
 
         coupling(m) = |crossing(m)| / max(1, |members(m)|)
 
-    Normalising by module size means a small, tightly boundaried module is not
-    confused with a large, loosely coupled one. The crossing edges themselves
-    are stored as evidence.
+    This is size-normalised boundary fan-out, not a ``0..1`` score: parallel
+    or numerous crossing records can push it above 1, and dividing by module
+    size ranks small modules above larger ones with more total crossing edges.
+    Use ``crossing_edges`` for absolute coupling. The crossing edges themselves
+    are stored as evidence. See ``docs/architecture-metrics.md`` section 4.
 
 Cycles
     The strongly connected components (SCCs) of the directed graph that contain
