@@ -78,3 +78,41 @@ def test_unsupported_louvain_does_not_mislabel_artifact():
     with pytest.raises(ValueError, match="louvain is not implemented"):
         build_partitions(_graph(), method="louvain")
     assert build_partitions(_graph()).metadata["method"] == "label_propagation"
+
+
+def test_dropped_module_nodes_stay_in_one_partition():
+    """Guard for #77: nodes of a module whose community is below min_size are
+    attached to a single partition for that module, not one partition per node.
+    A kept partition must exist elsewhere, otherwise the small-graph fallback
+    keeps every community."""
+    big = [
+        Graph0Node(
+            id=f"big.py::Big{i}", body_hash=f"b{i}", file="big.py", type="class", line=i + 1
+        )
+        for i in range(6)
+    ]
+    tiny = [
+        Graph0Node(
+            id=f"tiny.py::Thing{i}", body_hash=f"t{i}", file="tiny.py", type="class", line=i + 1
+        )
+        for i in range(3)
+    ]
+    wf = Workflow(
+        edges=[
+            WorkflowEdge(source=f"big.py::Big{i}", target=f"big.py::Big{i + 1}", edge_type="call")
+            for i in range(5)
+        ]
+        + [
+            WorkflowEdge(source="tiny.py::Thing0", target="tiny.py::Thing1", edge_type="call"),
+            WorkflowEdge(source="tiny.py::Thing1", target="tiny.py::Thing2", edge_type="call"),
+        ]
+    )
+    graph = ArchitectureGraph.from_views(
+        structure_graph=Graph0(nodes=big + tiny),
+        intent_graph=Graph1(nodes=[]),
+        workflow_graph=wf,
+    )
+    partitions = build_partitions(graph, min_size=4)
+    tiny_pids = {partitions.node_to_partition[f"tiny.py::Thing{i}"] for i in range(3)}
+    assert len(tiny_pids) == 1
+    assert len(partitions.partitions[next(iter(tiny_pids))].nodes) == 3
