@@ -8,12 +8,26 @@ from __future__ import annotations
 import ast
 import hashlib
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 from codegraph.constants import BODY_HASH_LENGTH, FILE_HASH_LENGTH
 
 
 # ── A-020  File-content hashing ────────────────────────────────────────
+
+
+def python_snapshot(root: Path, files: Iterable[str]) -> str:
+    """Fingerprint Python inputs, including paths and module-level declarations."""
+    digest = hashlib.sha256()
+    root = root.resolve()
+    for name in sorted(files):
+        if name.endswith(".py"):
+            path = root / name
+            if not path.is_relative_to(root) or not path.is_file() or path.resolve() != path:
+                raise ValueError(f"Expected a regular Python file inside the project: {name}")
+            digest.update(name.encode("utf-8") + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def hash_file(path: Path) -> str:

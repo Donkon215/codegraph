@@ -14,6 +14,17 @@ from codegraph.architecture_graph import ArchitectureGraph
 from codegraph.architecture_metrics import _strongly_connected_components
 from codegraph.git_utils import get_current_commit
 from codegraph.storage import atomic_write, resolve_path
+from codegraph.utils.file_discovery import discover_source_files
+from codegraph.utils.hashing import python_snapshot
+
+
+def current_snapshot(root: Path, graph: ArchitectureGraph) -> str:
+    files = discover_source_files(root, extensions=[".py"])
+    digest = python_snapshot(root, (p.relative_to(root).as_posix() for p in files))
+    built = graph.metadata.get("build_quality", {}).get("python_snapshot")
+    if built and built != digest:
+        raise ValueError("Python files changed since build. Run codegraph build and graphify update .")
+    return digest
 
 
 def _read_graph(path, head):
@@ -106,12 +117,12 @@ def _metrics(counts):
     }, cycles
 
 
-def _trial(nid, dest, files, incident, baseline, membership):
-    """Move one definition, retaining all incoming and outgoing calls."""
+def project_moves(destinations, files, incident, baseline, membership):
+    """Reassign both endpoints together, counting every affected call exactly once."""
     counts = baseline.copy()
     for a, b in incident:
         old = files[a], files[b]
-        new = dest if a == nid else files[a], dest if b == nid else files[b]
+        new = destinations.get(a, files[a]), destinations.get(b, files[b])
         if old[0] != old[1]:
             counts[old] -= 1
             if not counts[old]:
@@ -129,7 +140,8 @@ def _trial(nid, dest, files, incident, baseline, membership):
     )
 
 
-def _inputs(graph, nodes, links, root, is_directed):
+def production_calls(graph):
+    """Return the same symbol, static call and test populations for search and verification."""
     symbols = {n["id"]: n for n in graph.nodes if n.get("file") and n.get("line")}
     files = {nid: n["file"] for nid, n in symbols.items()}
     production = {nid for nid, path in files.items() if not _is_test(path)}
@@ -148,15 +160,13 @@ def _inputs(graph, nodes, links, root, is_directed):
             and edge.get("confidence") == "static"
         ):
             calls.add((a, b))
-    communities, evidence = _match(nodes, links, symbols, calls, root, is_directed)
-    return symbols, files, calls, tests, communities, evidence
+    return symbols, files, calls, tests
 
 
 def plan_moves(graph, nodes, links, root, limit, is_directed=False):
     """Compare independent moves against a single unmodified baseline."""
-    symbols, files, calls, tests, communities, evidence = _inputs(
-        graph, nodes, links, root, is_directed
-    )
+    symbols, files, calls, tests = production_calls(graph)
+    communities, evidence = _match(nodes, links, symbols, calls, root, is_directed)
     incident = defaultdict(set)
     baseline = Counter()
     for a, b in calls:
@@ -185,8 +195,8 @@ def plan_moves(graph, nodes, links, root, limit, is_directed=False):
     trials = []
     rejected = Counter()
     for (nid, dest), peers in sorted(options.items()):
-        after, new_cycles, removed, added = _trial(
-            nid, dest, files, incident[nid], baseline, membership
+        after, new_cycles, removed, added = project_moves(
+            {nid: dest}, files, incident[nid], baseline, membership
         )
         delta = {key: after[key] - value for key, value in before.items()}
         if new_cycles:
@@ -260,6 +270,7 @@ def graphify_search(root: Path, path: Path | None, limit: int, save: bool = Fals
     if not graph.nodes:
         raise ValueError("Missing CodeGraph structure. Run 'codegraph build' first.")
     report = plan_moves(graph, nodes, links, root, limit, is_directed)
+    report["python_snapshot"] = current_snapshot(root, graph)
     report["codegraph_commit"] = baseline_commit
     report["graphify_commit"] = commit
     report["head"] = head
