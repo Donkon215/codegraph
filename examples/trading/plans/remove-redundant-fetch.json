@@ -1,0 +1,7 @@
+[
+  {
+    "change": "remove_edge",
+    "node": "src/pipeline.py::run_pipeline",
+    "target": "src/data.py::fetch_data"
+  }
+]

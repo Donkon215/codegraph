@@ -6,11 +6,10 @@ with codegraph's JSON interfaces.
 
 ## JSON Mode
 
-All commands support `--json` for machine-readable output:
+Use each command's machine-readable output option when available.
 
 ```bash
-codegraph status --json
-codegraph query "callers-of auth.py::validate" --json
+codegraph query "callers('auth.py::validate')" --format json
 codegraph tasks --json
 codegraph delta --json
 ```
@@ -24,7 +23,7 @@ A typical agent session follows this loop:
 ### 1. Discover the graph
 
 ```bash
-codegraph status --json
+codegraph status
 ```
 
 Returns node count, edge count, and health metrics.
@@ -33,7 +32,7 @@ Returns node count, edge count, and health metrics.
 
 ```bash
 codegraph explain NODE_ID --json
-codegraph query "callers-of NODE_ID" --json
+codegraph query "callers('NODE_ID')" --format json
 ```
 
 The agent uses these to understand what a function does and who calls it.
@@ -41,7 +40,6 @@ The agent uses these to understand what a function does and who calls it.
 ### 3. Check for problems
 
 ```bash
-codegraph archi-test --json
 codegraph analyze --json
 codegraph tasks --json
 ```
@@ -53,7 +51,6 @@ Returns prioritized issues the agent should fix.
 After making code changes, the agent runs:
 
 ```bash
-codegraph build
 codegraph delta --json
 ```
 
@@ -62,8 +59,8 @@ The delta output tells the agent what changed.
 ### 5. Validate repairs
 
 ```bash
-codegraph validate --json
-codegraph archi-test --json
+codegraph validate
+codegraph index check
 ```
 
 If violations remain, the agent loops back to step 3.
@@ -138,7 +135,8 @@ When a command fails, the exit code indicates the category:
 | 3         | Version mismatch   | Update agent_response version      |
 | 4         | Config error       | Check .codegraph/config.yaml       |
 
-With `--json`, errors include structured details:
+Some commands serialize structured errors in JSON mode. Check both the exit
+status and stderr when invoking the CLI.
 
 ```json
 {
@@ -153,15 +151,16 @@ With `--json`, errors include structured details:
 After modifying files, determine which tests to run:
 
 ```bash
-codegraph test-impact --changed src/auth.py --json
+codegraph test-impact --nodes "src/auth.py::validate_token" --json
+codegraph test-impact --from-delta --json
 ```
 
 Returns a list of test files and functions affected by the change.
 
 ## Best Practices for Agents
 
-1. Always use `--json` for parsing output.
-2. Check `codegraph status --json` before starting work.
+1. Use the documented JSON option when parsing output.
+2. Check `codegraph status` before starting work.
 3. Run `codegraph validate` after making changes.
 4. Use `codegraph explain` to understand unfamiliar code.
 5. Respect layer boundaries — don't modify layer 0/1/2 code.

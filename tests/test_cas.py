@@ -585,3 +585,17 @@ class TestExplainCas:
         info = CASExplainInfo(node_id="a", body_hash="bh")
         d = info.to_dict()
         assert d["node_id"] == "a"
+
+
+def test_self_recursive_hashes_match_cold_and_repeated_builds():
+    graph = _make_graph0(
+        ("r.py::walk", "recursive", "r.py", "function", 1),
+        ("r.py::run", "caller", "r.py", "function", 5),
+    )
+    workflow = _make_workflow(("r.py::walk", "r.py::walk"), ("r.py::run", "r.py::walk"))
+    expected = build_dependency_hashes(graph, workflow)
+    _, cold = run_cas_pipeline(Graph0(), graph, workflow, {})
+    _, warm = run_cas_pipeline(Graph0(), graph, workflow, cold)
+    assert warm == cold == expected
+    _, delta = run_cas_pipeline(graph, graph, workflow, warm, extra_changed={"r.py::walk"})
+    assert delta == expected

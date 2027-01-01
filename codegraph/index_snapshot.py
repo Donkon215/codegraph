@@ -9,11 +9,12 @@ build vs build -> delta) can be compared semantically.
 from __future__ import annotations
 
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from codegraph.index_maintenance import _check_version, _connect, _index_dir
+from codegraph.index_connection import read_index
 
 _TABLE_QUERIES: Dict[str, str] = {
     "nodes": (
@@ -57,16 +58,8 @@ class IndexSnapshot:
 
 def snapshot_index(project_root: Path) -> IndexSnapshot:
     """Read the index database into a canonical :class:`IndexSnapshot`."""
-    db_path = _index_dir(Path(project_root)) / "codegraph.db"
-    if not db_path.exists():
-        return IndexSnapshot()
-    conn = _connect(db_path, readonly=True)
-    try:
-        if not _check_version(conn):
-            raise ValueError("Index schema version mismatch — rebuild needed")
-        return snapshot_conn(conn)
-    finally:
-        conn.close()
+    with read_index(Path(project_root)) as conn:
+        return IndexSnapshot() if conn is None else snapshot_conn(conn)
 
 
 def snapshot_conn(conn: sqlite3.Connection) -> IndexSnapshot:
@@ -99,9 +92,14 @@ def diff_index_snapshots(
     for name in (table_names or TABLE_NAMES):
         rows_a = a.tables.get(name, [])
         rows_b = b.tables.get(name, [])
-        if set(rows_a) == set(rows_b):
+        if rows_a == rows_b:
             continue
-        only_delta = [r for r in rows_a if r not in set(rows_b)]
-        only_full = [r for r in rows_b if r not in set(rows_a)]
+        # Compare multiplicities in linear time. Equal sets can hide a
+        # duplicated relationship replacing another row.
+        left, right = Counter(rows_a), Counter(rows_b)
+        if left == right:
+            continue
+        only_delta = list((left - right).elements())
+        only_full = list((right - left).elements())
         out[name] = {"only_in_delta": only_delta, "only_in_full": only_full}
     return out

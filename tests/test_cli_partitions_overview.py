@@ -99,7 +99,7 @@ def test_build_writes_community_overview_artifact(tmp_path: Path, monkeypatch: p
     assert coverage.reach_depth == 3
     assert coverage.totals["boundary_count"] > 0
     assert coverage.build_quality["unresolved_calls"] >= 0
-    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text())
+    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text(encoding="utf-8"))
     assert quality["collisions"] == 0
 
     artifact = tmp_path / ARTIFACT
@@ -125,7 +125,7 @@ def test_build_records_collision_and_affected_edges(
 
     result = _invoke(["build"], tmp_path, monkeypatch)
     assert result.exit_code == 0, result.output
-    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text())
+    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text(encoding="utf-8"))
     assert quality["collisions"] == 1
     assert quality["collision_ids"] == [
         "module with spaces.py::repeated → module with spaces.py::repeated[2]"
@@ -147,7 +147,7 @@ def test_build_records_api_route_extraction_failure(
     monkeypatch.setattr(APIRouteExtractor, "extract_all", fail_extraction)
     result = _invoke(["build"], tmp_path, monkeypatch)
     assert result.exit_code == 0, result.output
-    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text())
+    quality = json.loads((tmp_path / ".codegraph/graphs/build_quality.json").read_text(encoding="utf-8"))
     assert quality["extractor_warnings"] == [
         {
             "extractor": "unknown",

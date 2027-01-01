@@ -1,22 +1,22 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "codegraph"
-version = "1.0.0"
-description = "A CLI-driven graph system for extracting, annotating, and analyzing codebase structure — designed for AI agents."
-readme = "readme.md"
-license = {text = "MIT"}
+name = "codegraph-architecture"
+dynamic = ["version"]
+description = "Local architecture checks and refactor previews for Python."
+readme = "docs/package.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 authors = [
     {name = "codegraph contributors"}
 ]
 keywords = ["codegraph", "ast", "code-analysis", "ai-agents", "graph"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
@@ -49,6 +49,13 @@ codegraph = "codegraph.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["codegraph*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "codegraph.__version__"}
+
+[tool.setuptools.package-data]
+codegraph = ["schema/*.json", "templates/*.json"]
+"codegraph.schemas" = ["*.json"]
 
 [tool.black]
 line-length = 100
@@ -99,8 +106,8 @@ tests_dir = "tests/"
 runner = "python -m pytest -x --tb=no -q"
 
 [project.urls]
-Homepage = "https://github.com/codegraph/codegraph"
-Documentation = "https://codegraph.readthedocs.io"
-Repository = "https://github.com/codegraph/codegraph"
-Changelog = "https://github.com/codegraph/codegraph/blob/main/CHANGELOG.md"
-"Issue Tracker" = "https://github.com/codegraph/codegraph/issues"
+Homepage = "https://github.com/Donkon215/codegraph"
+Documentation = "https://github.com/Donkon215/codegraph/blob/main/docs/index.md"
+Repository = "https://github.com/Donkon215/codegraph"
+Changelog = "https://github.com/Donkon215/codegraph/blob/main/CHANGELOG.md"
+"Issue Tracker" = "https://github.com/Donkon215/codegraph/issues"

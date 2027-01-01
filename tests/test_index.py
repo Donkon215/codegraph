@@ -88,3 +88,21 @@ class TestIndexConcepts:
 
         assert set(nodes) == {"B", "C"}
         assert truncated is False
+
+
+def test_readonly_index_with_uri_characters(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    from pathlib import Path
+
+    from codegraph.index_connection import _connect
+
+    monkeypatch.chdir(tmp_path)
+    path = Path("project #1 %20") / "index.db"
+    with closing(_connect(path)) as writer:
+        writer.execute("CREATE TABLE example (id INTEGER)")
+        writer.commit()
+    with closing(_connect(path, readonly=True)) as reader:
+        assert reader.execute("SELECT COUNT(*) FROM example").fetchone()[0] == 0
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            reader.execute("INSERT INTO example VALUES (1)")

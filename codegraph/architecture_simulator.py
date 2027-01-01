@@ -23,7 +23,7 @@ import copy
 import json
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from codegraph.arch_schema import (
     ArchComponent,
@@ -34,6 +34,9 @@ from codegraph.arch_schema import (
 )
 from codegraph.architecture_metrics import compute_hubs
 from codegraph.logging_config import get_logger
+
+if TYPE_CHECKING:
+    from codegraph.architecture_change import ArchitectureChange
 
 logger = get_logger("architecture_simulator")
 
@@ -88,8 +91,9 @@ def _verdict(score_delta: float, cycle_delta: int) -> Tuple[str, List[str]]:
         return "ACCEPT", [
             f"score improves by {score_delta:.4f}",
             "no new cycles",
-            "no new layer violations",
         ]
+    if score_delta < 0:
+        return "REVIEW", [f"score drops by {abs(score_delta):.4f}"]
     return "REVIEW", ["score unchanged"]
 
 
@@ -102,6 +106,7 @@ def _review(reason: str, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
         "status": "simulation_unavailable",
         "simulated": False,
         "function_checks_available": False,
+        "score_scope": "unavailable",
         "graph_note": GRAPH_NOTE,
         "changes": changes,
         "verdict": "REVIEW",
@@ -116,11 +121,13 @@ def _review(reason: str, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
         "checks": [
             {
                 "name": "architecture-cycle",
+                "scope": "architecture graph",
                 "status": "skipped",
                 "reason": "simulation unavailable",
             },
             {
                 "name": "function_level_policy_checks",
+                "scope": "full function index",
                 "status": "skipped",
                 "reason": reason,
             }
@@ -131,8 +138,8 @@ def _review(reason: str, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
 # A limitation, stated wherever a verdict is shown: the score comes from the subsystem graph,
 # but the function-level checks run on the function graph. A shared id string is not a shared graph.
 GRAPH_NOTE = (
-    "the score comes from the subsystem graph; the cycle, layer and constraint checks run on "
-    "the function-level graph. Same id, different graph."
+    "The score and architecture-cycle check use the displayed architecture graph scope. "
+    "Function-level policy checks use the full function index."
 )
 
 # Violation types whose inputs are project-derived (the index and system.json), so they may reject.
@@ -253,16 +260,21 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
     """Apply a list of graph mutations together in one sandbox and return a verdict.
 
     Each change is {"change": add_edge | remove_edge | rewire_edge, "node": ..., "target": ...}.
-    The sandbox partition is built around the first change's node. Nothing is written
+    The sandbox partition is built around the first change's node. Plans that span
+    partitions are scored against the full architecture graph. Nothing is written
     to the source graph or to disk.
 
-    Scores come only from the sandbox partition. Baseline and predicted are both
+    Baseline and predicted scores are both
     computed by score_from_metrics on the sandbox before and after the mutations,
     so score_delta isolates them. The disk-based inputs of the full architecture
     index (health report, smells, pattern consistency) are not used.
     """
     from codegraph.architecture_graph import ArchitectureGraph
-    from codegraph.subsystem_sandbox import build_partition_sandbox, score_from_metrics
+    from codegraph.subsystem_sandbox import (
+        build_full_graph_sandbox,
+        build_partition_sandbox,
+        score_from_metrics,
+    )
 
     if not hasattr(project_root, "__truediv__"):
         raise ValueError("project_root must be a Path")
@@ -273,25 +285,41 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
     for item in changes:
         if item.get("change") not in _SUPPORTED_CHANGES:
             return _review(f"unsupported change: {item.get('change')!r}", changes)
-        if not item.get("node"):
+        if not isinstance(item.get("node"), str) or not item["node"]:
             return _review("change has no node", changes)
-        if not item.get("target"):
+        if not isinstance(item.get("target"), str) or not item["target"]:
             return _review(f"{item['change']} has no target", changes)
 
     try:
         graph = ArchitectureGraph.load(project_root)
         graph_ids = {str(n.get("id", "")) for n in graph.nodes}
-        sandbox = build_partition_sandbox(project_root, graph, changes[0]["node"])
+        plan_ids = {item[key] for item in changes for key in ("node", "target")}
+        required_ids = {item["node"] for item in changes}
+        required_ids.update(item["target"] for item in changes if item["change"] != "remove_edge")
+        # A remove of a nonexistent edge is a no-op, even if its target never existed.
+        if missing_ids := required_ids - graph_ids:
+            reason = (
+                f"Unknown architecture node(s) outside the sandbox partition: "
+                f"{', '.join(sorted(missing_ids))}"
+            )
+            return {**_review(reason, changes), "partition_limited": True}
+        root_node = changes[0]["node"]
+        sandbox = build_partition_sandbox(project_root, graph, root_node)
+        boundary_members = sandbox.partition_members
+        cross_partition = (
+            boundary_members is not None
+            and not (plan_ids & graph_ids).issubset(boundary_members)
+        )
+        if cross_partition:
+            sandbox = build_full_graph_sandbox(graph, root_node)
+        score_scope = "partition" if sandbox.partition_members is not None else "full_architecture"
+        architecture_scope = (
+            "architecture partition" if score_scope == "partition" else "full architecture graph"
+        )
         before_metrics = sandbox.get_metrics()
         partition_ids = {str(n.get("id", "")) for n in sandbox.subsystem_graph.nodes}
         before_node_records = [dict(node) for node in sandbox._baseline.nodes]
         before_edge_records = [dict(edge) for edge in sandbox._baseline.edges]
-        outside_reasons: List[str] = []
-        for item in changes:
-            for nid in (item["node"], item["target"]):
-                reason = f"{item['change']} references {nid}, which is outside the sandbox partition"
-                if str(nid) not in partition_ids and reason not in outside_reasons:
-                    outside_reasons.append(reason)
         for item in changes:
             _apply_change(sandbox, item["node"], item["change"], item["target"])
         after_metrics = sandbox.get_metrics()
@@ -397,9 +425,6 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
 
     verdict, base_reasons = _verdict(score_delta, cycle_delta)
     review_notes: List[str] = []
-    if outside_reasons:
-        # A score over nodes outside the partition does not describe the plan.
-        review_notes.append("the score is not meaningful when changes fall outside the partition")
     if not fuller["available"]:
         review_notes.append("the function-level checks did not run")
     if fuller["advisory"]:
@@ -410,7 +435,9 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
         # A REJECT is never softened to REVIEW; only an ACCEPT is held back.
         verdict = "REVIEW"
         base_reasons = [f"REVIEW: {note}" for note in review_notes] + base_reasons
-    reasons = outside_reasons + fuller["reasons"] + base_reasons
+    reasons = fuller["reasons"] + base_reasons
+    if cross_partition:
+        reasons.insert(0, "Plan spans partitions; simulated on the full architecture graph")
 
     # The architecture-cycle check is computed on the sandbox, which ran whenever
     # we reach this point, so it is reported even when the function-level checks
@@ -418,18 +445,21 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
     checks: List[Dict[str, Any]] = [
         {
             "name": "architecture-cycle",
+            "scope": architecture_scope,
             "status": "failed" if cycle_delta > 0 else "passed",
         }
     ]
     if fuller["available"]:
         checks.append({
             "name": "function_level_policy_checks",
+            "scope": "full function index",
             "status": "failed" if fuller["blocking"] else "passed",
         })
     else:
         skip_reason = "; ".join(fuller["reasons"]) or "function-level checks could not run"
         checks.append({
             "name": "function_level_policy_checks",
+            "scope": "full function index",
             "status": "skipped",
             "reason": skip_reason,
         })
@@ -449,6 +479,7 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
         cycle_created_edges=cycle_created_edges,
         before_hubs=before_hubs,
         after_hubs=after_hubs,
+        boundary_members=boundary_members,
     )
 
     return {
@@ -456,7 +487,8 @@ def simulate_changes(project_root: Any, changes: List[Dict[str, Any]]) -> Dict[s
         "simulated": fuller["available"],
         "function_checks_available": fuller["available"],
         "graph_note": GRAPH_NOTE,
-        "partition_limited": bool(outside_reasons),
+        "score_scope": score_scope,
+        "partition_limited": False,
         "changes": changes,
         "verdict": verdict,
         "reasons": reasons,
@@ -556,6 +588,7 @@ def _structural_effect(
     cycle_created_edges: Optional[List[Tuple[str, str]]] = None,
     before_hubs: Optional[Dict[str, Any]] = None,
     after_hubs: Optional[Dict[str, Any]] = None,
+    boundary_members: Optional[Set[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Describe what the change does to the structure of the predicted graph.
 
@@ -658,12 +691,13 @@ def _structural_effect(
             ],
         })
 
+    boundary = boundary_members if boundary_members is not None else partition_ids
     for edge in added:
         source, target = _edge_pair(edge)
-        if (source in partition_ids) != (target in partition_ids):
+        if (source in boundary) != (target in boundary):
             consequences.append({
                 "kind": "boundary_crossed",
-                "description": f"new connection crosses the sandbox boundary: {source} -> {target}",
+                "description": f"new connection crosses the architecture partition: {source} -> {target}",
                 "nodes": [source, target],
                 "edges": [edge],
             })

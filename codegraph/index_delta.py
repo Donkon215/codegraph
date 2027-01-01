@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, List
 
 from codegraph.constants import INDEX_DIR
+from codegraph.index_connection import _connect
 from codegraph.logging_config import get_logger
 from codegraph.storage import resolve_path
 
@@ -13,20 +13,6 @@ logger = get_logger("index.delta")
 
 def _index_dir(project_root: Path) -> Path:
     return resolve_path(project_root, INDEX_DIR)
-
-
-def _connect(db_path: Path, readonly: bool = False) -> sqlite3.Connection:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    if readonly:
-        uri = f"file:{db_path}?mode=ro"
-        conn = sqlite3.connect(uri, uri=True, timeout=10)
-    else:
-        conn = sqlite3.connect(str(db_path), timeout=10)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.row_factory = sqlite3.Row
-    return conn
 
 
 def update_index_delta(

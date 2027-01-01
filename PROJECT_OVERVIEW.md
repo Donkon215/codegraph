@@ -382,11 +382,11 @@ codegraph semantic check
 ### Installation
 
 ```bash
-# From PyPI
-pip install codegraph
+# Release distribution (after publication)
+python -m pip install codegraph-architecture
 
 # From source (development)
-git clone https://github.com/codegraph/codegraph.git
+git clone https://github.com/Donkon215/codegraph.git
 cd codegraph
 pip install -e ".[dev]"
 ```
@@ -460,7 +460,7 @@ After `codegraph build`, your project contains:
 
 ```bash
 # Clone repository
-git clone https://github.com/codegraph/codegraph.git
+git clone https://github.com/Donkon215/codegraph.git
 cd codegraph
 
 # Create virtual environment
@@ -777,7 +777,7 @@ Codegraph is licensed under the **MIT License**. See [LICENSE](LICENSE) file for
 
 ## Resources
 
-- **GitHub**: https://github.com/codegraph/codegraph
+- **GitHub**: https://github.com/Donkon215/codegraph
 - **Documentation**: See `docs/` directory
 - **Examples**: See `examples/` directory
 - **Test Suite**: See `tests/` directory

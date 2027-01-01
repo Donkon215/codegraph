@@ -98,3 +98,26 @@ def test_committed_staged_unstaged_combined(repo: Path) -> None:
     # No path should appear twice within a single list.
     assert len(changed.modified) == len(set(changed.modified))
     assert len(changed.added) == len(set(changed.added))
+
+
+def test_rename_out_of_python_removes_source(repo: Path) -> None:
+    base = _commit(repo, "old.py", "x = 1\n")
+    _git(repo, "mv", "old.py", "old.txt")
+    changed = get_changed_files(repo, since_commit=base)
+    assert changed.deleted == ["old.py"]
+    assert not changed.renamed
+
+
+def test_rename_into_python_adds_source(repo: Path) -> None:
+    base = _commit(repo, "notes.txt", "x = 1\n")
+    _git(repo, "mv", "notes.txt", "module.py")
+    changed = get_changed_files(repo, since_commit=base)
+    assert changed.added == ["module.py"]
+    assert not changed.renamed
+
+
+def test_unicode_rename_preserves_paths(repo: Path) -> None:
+    base = _commit(repo, "café.py", "x = 1\n")
+    _git(repo, "config", "core.quotePath", "true")
+    _git(repo, "mv", "café.py", "नया नाम.py")
+    assert get_changed_files(repo, base).renamed == [("café.py", "नया नाम.py")]

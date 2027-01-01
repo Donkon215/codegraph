@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from codegraph.architecture_graph import ArchitectureGraph
 from codegraph.architecture_simulator import simulate_changes
+from codegraph.graph_partitioning import GraphPartitions, Partition, save_partitions
 from codegraph.index import build_all_indexes
 from codegraph.models.graph0 import Graph0, Graph0Node
 from codegraph.models.graph1 import Graph1
@@ -54,6 +55,25 @@ def test_real_index_cycle_is_reject(monkeypatch, tmp_path):
     assert result["function_checks_available"] is True
     assert result["verdict"] == "REJECT"
     assert any(r.startswith("REJECT new_cycle") for r in result["reasons"])
+
+
+def test_cross_partition_cycle_uses_full_graph_and_index(monkeypatch, tmp_path):
+    _build_index(tmp_path)
+    _use_graph(monkeypatch, [A, B])
+    save_partitions(tmp_path, GraphPartitions(
+        partitions={"a": Partition("a", {A}), "b": Partition("b", {B})},
+        node_to_partition={A: "a", B: "b"},
+    ))
+
+    result = simulate_changes(tmp_path, [{"change": "add_edge", "node": A, "target": B}])
+
+    assert result["verdict"] == "REJECT"
+    assert result["score_scope"] == "full_architecture"
+    assert result["function_checks_available"]
+    assert {(check["scope"], check["status"]) for check in result["checks"]} == {
+        ("full architecture graph", "failed"), ("full function index", "failed"),
+    }
+    assert any(effect["kind"] == "boundary_crossed" for effect in result["structural_effect"])
 
 
 def test_unknown_id_is_held_not_checked(monkeypatch, tmp_path):

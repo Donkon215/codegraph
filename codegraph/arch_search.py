@@ -23,9 +23,13 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
 from codegraph.logging_config import get_logger
+
+if TYPE_CHECKING:
+    from codegraph.arch_schema import SystemArchitecture
+    from codegraph.architecture_simulator import ArchChange
 
 logger = get_logger("arch_search")
 

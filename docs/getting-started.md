@@ -1,96 +1,40 @@
-# Getting Started
+# Getting started
 
-This guide walks you through installing codegraph, initializing a project,
-and running your first analysis.
+CodeGraph targets Python projects. Install it in an activated virtual environment with Python 3.9 or later.
 
-## Installation
-
-```bash
-pip install codegraph
-```
-
-Or install from source:
-
-```bash
-git clone https://github.com/codegraph/codegraph.git
+```sh
+git clone https://github.com/Donkon215/codegraph.git
 cd codegraph
-pip install -e ".[dev]"
+python -m pip install .
 ```
 
-## Quick Start
+The PyPI distribution for the release is `codegraph-architecture`. Once published, it can be installed with `python -m pip install codegraph-architecture`. Use `codegraph version` to verify which CLI is installed.
 
-### 1. Initialize a project
+## Explore the bundled example
 
-Navigate to your Python project root and run:
+From the checkout root, run:
 
-```bash
-codegraph init
-```
-
-This creates a `.codegraph/` directory with default configuration.
-
-### 2. Build the graph
-
-```bash
+```sh
+cd examples/trading
 codegraph build
+codegraph query "callers('src/signal.py::generate_signal')"
+codegraph test-impact --nodes "src/signal.py::generate_signal"
+codegraph viewer --output architecture.html
 ```
 
-This extracts the AST from all Python files and produces:
-- `.codegraph/graph_0.json` — raw structural graph (functions, classes, calls)
-- `.codegraph/graph_1.json` — intent annotations
-- `.codegraph/workflow.json` — call edges with confidence levels
+The caller query prints `src/pipeline.py::run_pipeline` and `src/trade.py::execute_order`. Open `architecture.html` in your browser to inspect the graph. The [refactor walkthrough](refactor-walkthrough.md) uses the same sample to demonstrate a rejected plan and a prediction that matches the rebuild.
 
-### 3. Check status
+## Explore your own project
 
-```bash
-codegraph status
+Run `codegraph build` from your project root. Use `codegraph status` for a snapshot and `codegraph explain "src/service.py::handle"` to inspect a known symbol. After a source edit, `codegraph delta` updates the graph and index. Use `codegraph index check` to verify the stored index.
+
+```text
+.codegraph/
+  graphs/graph0.json               Extracted Python structure
+  graphs/graph1.json               Intent metadata
+  workflow/workflow.json          Calls and other workflow relationships
+  workflow/suggested_workflow.json  Optional project rules
+  index/codegraph.db               Rebuildable SQLite query index
 ```
 
-Shows node counts, edge counts, and graph health.
-
-### 4. Query the graph
-
-```bash
-# Find all callers of a function
-codegraph query "callers-of auth.py::validate_token"
-
-# Find all functions in a file
-codegraph query "type:function file:auth.py"
-
-# Find layer violations
-codegraph archi-test
-```
-
-### 5. Generate tasks
-
-```bash
-codegraph tasks
-```
-
-Produces `.codegraph/tasks.json` with prioritized fix suggestions.
-
-## Project Structure
-
-After initialization, your project will contain:
-
-```
-your-project/
-├── .codegraph/
-│   ├── config.yaml          # Configuration
-│   ├── graph_0.json         # Structural graph
-│   ├── graph_1.json         # Intent annotations
-│   ├── workflow.json        # Call edges
-│   ├── suggested_workflow/  # Policy rules
-│   ├── tasks.json           # Generated tasks
-│   ├── delta.json           # Change tracking
-│   ├── codegraph.db         # SQLite index
-│   └── .gitignore           # Ignores DB and temp files
-└── ... your source code ...
-```
-
-## Next Steps
-
-- [Concepts](concepts.md) — understand the graph model
-- [CLI Reference](cli-reference.md) — full command documentation
-- [Configuration](configuration.md) — customize analysis behavior
-- [Agent Integration](agent-integration.md) — use with AI agents
+Generated artifacts can stay local. If you share architecture rules through version control, commit the policy file deliberately. See [configuration](configuration.md), [the CLI reference](cli-reference.md), and [PR review](pull-request-review.md) for the next steps.

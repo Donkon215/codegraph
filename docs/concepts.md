@@ -10,10 +10,10 @@ explains the key abstractions.
 The foundation layer, extracted directly from Python AST:
 
 - **Nodes**: functions, methods, classes, and modules
-- **Properties**: `id`, `file`, `line`, `type`, `body_hash`, `layer`
+- **Properties**: `id`, `file`, `line`, `type`, `body_hash`
 - **Automatic**: fully derived from source code, no manual input
 
-Each node has a deterministic **node ID** in the format `file.py::ClassName.method`
+Each node has a deterministic **node ID** in the format `file.py::ClassName::method`
 or `file.py::function_name`.
 
 ### Graph\_1 — Intent Graph
@@ -21,33 +21,32 @@ or `file.py::function_name`.
 Annotations that describe *why* code exists:
 
 - **Intent**: human-readable purpose (e.g., "Validates JWT tokens")
-- **Status**: `approved`, `needs-review`, `deprecated`
-- **Ownership**: which team or agent is responsible
+- **Classification**: origin `layer`, optional architecture role `arch_layer`, and `tags`
 
-Intents are added via `codegraph intent-apply` or inline `# cg:intent` comments.
+Use `codegraph annotate` for one node or `codegraph intent-apply` for a batch.
 
 ### Workflow — Call Graph
 
 Directed edges representing function calls:
 
 - **Source → Target**: caller → callee
-- **Edge type**: `call`, `test`, `trace`
+- **Edge type**: `call`, `test`, `trace`, `dynamic`, and other supported workflow relationships
 - **Confidence**: `static` (from AST), `runtime` (from trace), `ai_inferred`
 
 ### Suggested Workflow — Policy Layer
 
 Rules that define how code *should* be connected:
 
-- **must-call**: A must call B (e.g., every handler must call `log_request`)
-- **must-not-call**: A must not call B (e.g., no direct DB calls from handlers)
-- **layer-lock**: enforce layer boundaries
+- **required_call**: A must call B, such as a handler calling `log_request`.
+- **forbidden_call**: A is forbidden from calling B, such as a view calling the database directly.
+- **forbidden_path**: A dependency path between two scopes violates policy.
 
 ## Node Identity
 
 Every code entity gets a stable, deterministic identifier:
 
 ```
-path/to/file.py::ClassName.method_name
+path/to/file.py::ClassName::method_name
 path/to/file.py::function_name
 path/to/file.py  (module node)
 ```
@@ -80,7 +79,15 @@ Workflow edges have confidence that indicates how the relationship was discovere
 | `runtime`      | Coverage trace          | High        |
 | `ai_inferred`  | AI agent suggestion     | Medium      |
 
-Higher-confidence edges take priority during deduplication.
+Workflows can keep separate edge records for the same endpoints when the evidence differs.
+An unresolved `dynamic` edge records a call site whose target the extractor could not identify.
+
+## Local index
+
+The SQLite index at `.codegraph/index/codegraph.db` supports callers, callees,
+node lookups, and test impact. `codegraph build` creates it and `codegraph delta`
+updates it after edits. `codegraph index check` compares the index with the graph
+files, and `codegraph index rebuild` regenerates it from those files.
 
 ## Task System
 

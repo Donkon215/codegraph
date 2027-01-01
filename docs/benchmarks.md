@@ -7,8 +7,8 @@ python benchmarks/index_benchmark.py --report benchmark-report.json
 ```
 
 Use `--quick` for the 1k/10k synthetic-index measurements and a 1k-function
-CodeGraph smoke run. The scheduled GitHub Actions workflow runs the complete
-suite and uploads its JSON report as an artifact.
+CodeGraph smoke run. Run the complete suite on the target machine to produce a
+comparable JSON report.
 
 The report separates two workloads:
 
@@ -39,5 +39,5 @@ On Windows 11 with Python 3.12.2, the full script measured:
 The separate 100k-node SQLite fixture took 36.50 s to build, used 164.3 MB
 peak Python allocation, and occupied 101.3 MB. Node lookup averaged 0.017 ms,
 callers lookup 0.019 ms, and indexed edge insert/delete 0.023 ms per edge.
-Results vary by machine; the workflow artifact is the authoritative record for
-each scheduled run.
+Results vary by machine. Save the command, Python version, host details, and
+JSON report when sharing a run.
