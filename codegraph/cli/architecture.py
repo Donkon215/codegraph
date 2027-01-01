@@ -533,10 +533,14 @@ def enrich_cmd(ctx: click.Context) -> None:
               help="Maximum number of candidates to generate (default: 5).")
 @click.option("--json", "json_output", is_flag=True, help="JSON output.")
 @click.option("--save", is_flag=True,
-              help="Save results to .codegraph/planning/arch_search.json.")
+              help="Save under .codegraph/planning/ as arch_search.json or graphify_search.json.")
+@click.option("--graphify", is_flag=True, help="Simulate function moves using graphify-out/graph.json.")
+@click.option("--graphify-file", type=click.Path(path_type=Path, dir_okay=False),
+              help="Use a specific Graphify export. Implies --graphify.")
 @click.pass_context
 def arch_search_cmd(ctx: click.Context, max_candidates: int,
-                    json_output: bool, save: bool) -> None:
+                    json_output: bool, save: bool, graphify: bool = False,
+                    graphify_file: Path | None = None) -> None:
     """Run multi-candidate architecture search."""
     import json as _json
     from codegraph.arch_search import run_arch_search
@@ -546,6 +550,16 @@ def arch_search_cmd(ctx: click.Context, max_candidates: int,
     except FileNotFoundError as exc:
         handle_error(exc, ctx.obj.get("verbose", False))
         sys.exit(EXIT_ERROR)
+
+    if graphify or graphify_file is not None:
+        from codegraph.graphify_search import format_search, graphify_search
+
+        try:
+            report = graphify_search(root, graphify_file, max_candidates, save)
+        except (OSError, ValueError) as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(_json.dumps(report, indent=2) if json_output else format_search(report))
+        return
 
     result = run_arch_search(
         root, max_candidates=max_candidates, save_results=save,
@@ -669,10 +683,17 @@ def arch_simulate_cmd(ctx: click.Context, subsystem_name: str, deps: tuple,
             result["function_checks_available"] = False
             if result.get("verdict") != "REJECT":
                 result["verdict"] = "REVIEW"
-            result["reasons"].append(
+            reason = (
                 "ArchitectureChange contains operations outside the edge sandbox: "
                 + ", ".join(unscored_operations)
             )
+            result["reasons"].append(reason)
+            result.setdefault("checks", []).append({
+                "name": "canonical_operations",
+                "scope": "non-edge operations",
+                "status": "skipped",
+                "reason": reason,
+            })
         if save_prediction:
             from codegraph.architecture_change import ArchitectureChange, ArchitectureOperation, OpType
             from codegraph.architecture_graph import ArchitectureGraph
@@ -799,6 +820,15 @@ def arch_simulate_cmd(ctx: click.Context, subsystem_name: str, deps: tuple,
             click.echo(_json.dumps(result, indent=2, ensure_ascii=False))
         else:
             click.echo(f"Verdict: {result['verdict']}")
+            checks = result.get("checks") or []
+            if checks:
+                click.echo("Checks:")
+                for check in checks:
+                    scope = f" ({check['scope']})" if check.get("scope") else ""
+                    text = f"  - {check['name']}{scope}: {check['status']}"
+                    if check.get("reason"):
+                        text += f" — {check['reason']}"
+                    click.echo(text)
 
             policy_findings = result.get("policy_findings") or []
             if policy_findings:
@@ -824,15 +854,6 @@ def arch_simulate_cmd(ctx: click.Context, subsystem_name: str, deps: tuple,
                             f"{edge['source']} -> {edge['target']}" for edge in consequence["edges"]
                         )
                         text += f" | edges: {edges}"
-                    click.echo(text)
-
-            checks = result.get("checks") or []
-            if checks:
-                click.echo("Checks:")
-                for check in checks:
-                    text = f"  - {check['name']}: {check['status']}"
-                    if check.get("reason"):
-                        text += f" — {check['reason']}"
                     click.echo(text)
 
             for reason in result["reasons"]:

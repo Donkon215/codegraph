@@ -60,6 +60,13 @@ and duplicates. They are different passes.
 
 ## Simulation boundary (Phase 5)
 
+For edge plans, `codegraph arch-simulate --plan plan.json` prints the verdict
+and each check's scope together. Plans spanning partitions are scored on the
+full architecture graph. The function-level checks use the full SQLite index.
+An unavailable check is shown as `skipped` with a reason. The
+[refactor walkthrough](refactor-walkthrough.md) shows both a rejected cycle
+and a saved prediction that matches the rebuilt graph.
+
 ```python
 from codegraph.architecture_simulator import simulate
 

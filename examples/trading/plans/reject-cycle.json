@@ -1,0 +1,7 @@
+[
+  {
+    "change": "add_edge",
+    "node": "src/signal.py::generate_signal",
+    "target": "src/pipeline.py::run_pipeline"
+  }
+]

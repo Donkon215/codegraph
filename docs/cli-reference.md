@@ -1,6 +1,6 @@
 # CLI Reference
 
-Complete reference for all codegraph commands. Run `codegraph --help` for
+Reference for the main CodeGraph workflows. Run `codegraph --help` for
 a summary or `codegraph <command> --help` for command-specific options.
 
 ## Global Options
@@ -8,8 +8,7 @@ a summary or `codegraph <command> --help` for command-specific options.
 ```
 --verbose / -v    Enable verbose output (debug logging, timing)
 --quiet / -q      Suppress non-essential output
---json            Emit machine-readable JSON output
---no-color        Disable colored output
+--json-log        Emit logs as JSON on stderr
 ```
 
 ## Project Management
@@ -19,18 +18,17 @@ a summary or `codegraph <command> --help` for command-specific options.
 Initialize a new codegraph project in the current directory.
 
 ```bash
-codegraph init [--force]
+codegraph init [PATH]
 ```
 
-Creates `.codegraph/` with default configuration. Use `--force` to
-reinitialize an existing project.
+Creates `.codegraph/` with default configuration.
 
 ### `codegraph status`
 
 Show project status — node counts, edge counts, graph health.
 
 ```bash
-codegraph status [--json]
+codegraph status
 ```
 
 ### `codegraph version`
@@ -38,7 +36,7 @@ codegraph status [--json]
 Display version information.
 
 ```bash
-codegraph version [--verbose]
+codegraph version
 ```
 
 Shows codegraph version, Python version, and executable path.
@@ -50,11 +48,11 @@ Shows codegraph version, Python version, and executable path.
 Extract graphs from source code.
 
 ```bash
-codegraph build [--full] [--layer-override PATH:LAYER]
+codegraph build [--no-cache] [--layer-override PATH:LAYER]
 ```
 
 Options:
-- `--full` — force full rebuild (ignore cache)
+- `--no-cache` — ignore the extraction cache
 - `--layer-override` — override layer for specific paths (repeatable)
 
 ### `codegraph validate`
@@ -62,7 +60,7 @@ Options:
 Validate graph consistency and schema compliance.
 
 ```bash
-codegraph validate [--json]
+codegraph validate
 ```
 
 ## Querying
@@ -76,12 +74,11 @@ codegraph query "EXPRESSION" [--format FORMAT] [--limit N]
 ```
 
 Query expressions:
-- `callers-of NODE_ID` — find all callers
-- `callees-of NODE_ID` — find all callees
-- `depends-on NODE_ID` — transitive dependencies
-- `type:function` — filter by node type
-- `layer:3` — filter by layer
-- `file:path.py` — filter by file
+- `callers('NODE_ID')` — find callers
+- `callees('NODE_ID')` — find callees
+- `dependencies('NODE_ID')` — traverse dependencies
+- `path('SOURCE_ID', 'TARGET_ID')` — show a call path
+- `layer(3)` — filter by layer
 
 ### `codegraph explain`
 
@@ -98,7 +95,7 @@ codegraph explain NODE_ID [--json]
 List nodes missing intent annotations.
 
 ```bash
-codegraph intent-missing [--format FORMAT]
+codegraph intent-missing
 ```
 
 ### `codegraph intent-apply`
@@ -106,25 +103,25 @@ codegraph intent-missing [--format FORMAT]
 Apply intent annotations from a JSON payload.
 
 ```bash
-codegraph intent-apply PAYLOAD_FILE [--dry-run]
+codegraph intent-apply PAYLOAD_FILE [--author NAME]
 ```
 
 ### `codegraph annotate`
 
-Add inline intent annotations to source files.
+Add an intent to a node in the Graph_1 overlay.
 
 ```bash
-codegraph annotate [--format FORMAT]
+codegraph annotate --node "src/service.py::handle" --intent "Handle a request"
 ```
 
 ## Workflow & Policy
 
 ### `codegraph workflow`
 
-Display or manage the workflow graph.
+Rebuild the workflow graph. `--trace` can execute the project's tests.
 
 ```bash
-codegraph workflow [--json] [--stats]
+codegraph workflow [--include-imports] [--trace] [--level function|class|module]
 ```
 
 ### `codegraph suggest`
@@ -132,9 +129,9 @@ codegraph workflow [--json] [--stats]
 Manage suggested workflow rules.
 
 ```bash
-codegraph suggest add RULE_FILE
+codegraph suggest add --type forbidden_call --source SOURCE_ID --target TARGET_ID --reason REASON
 codegraph suggest remove RULE_ID
-codegraph suggest list [--format FORMAT]
+codegraph suggest list [--type RULE_TYPE]
 codegraph suggest validate
 codegraph suggest diff
 codegraph suggest stats
@@ -145,10 +142,10 @@ codegraph suggest import-template TEMPLATE
 
 ### `codegraph analyze`
 
-Run convergence analysis.
+Analyze the current graphs and policy findings.
 
 ```bash
-codegraph analyze [--max-iterations N] [--json]
+codegraph analyze [--json]
 ```
 
 ### `codegraph archi-test`
@@ -156,16 +153,30 @@ codegraph analyze [--max-iterations N] [--json]
 Run architecture tests (layer violations, circular deps).
 
 ```bash
-codegraph archi-test [--json]
+codegraph archi-test --generate [--json]
+codegraph archi-test --run
+codegraph archi-test --coverage
 ```
 
 ### `codegraph test-impact`
 
-Analyze test impact from changed files.
+Analyze test impact from selected symbols or the last delta.
 
 ```bash
-codegraph test-impact [--changed FILE ...] [--json]
+codegraph test-impact --nodes "src/service.py::handle" [--json]
+codegraph test-impact --from-delta [--json]
 ```
+
+### `codegraph pr-review`
+
+Compare two built checkouts and report new call cycles, call-rule violations,
+and suggested tests. Markdown is the default format.
+
+```bash
+codegraph pr-review --base DIRECTORY [--json] [--json-file FILE] [--fail-on-findings]
+```
+
+See [pull request review](pull-request-review.md) for GitHub Actions and rule setup.
 
 ## Task Management
 
@@ -174,7 +185,7 @@ codegraph test-impact [--changed FILE ...] [--json]
 Generate or display tasks.
 
 ```bash
-codegraph tasks [--format FORMAT] [--priority P0-P4]
+codegraph tasks [--json] [--max-priority N]
 ```
 
 ### `codegraph apply`
@@ -182,7 +193,7 @@ codegraph tasks [--format FORMAT] [--priority P0-P4]
 Apply repair actions.
 
 ```bash
-codegraph apply [--dry-run] [--json]
+codegraph apply RESPONSE_FILE [--dry-run] [--json]
 ```
 
 ## Change Detection
@@ -207,10 +218,10 @@ codegraph diff [--target graph|workflow|all] [--json]
 
 ### `codegraph prune`
 
-Remove dead nodes from the graph.
+Report stale and orphaned graph metadata.
 
 ```bash
-codegraph prune [--dry-run] [--json]
+codegraph prune
 ```
 
 ### `codegraph repair`
@@ -226,17 +237,17 @@ codegraph repair [--max-cycles N] [--dry-run] [--json]
 Manage the SQLite index.
 
 ```bash
-codegraph index rebuild [--json]
-codegraph index dump [--format FORMAT]
-codegraph index check [--json]
+codegraph index rebuild
+codegraph index dump [--table TABLE]
+codegraph index check
 ```
 
 ### `codegraph schema`
 
-Display or validate JSON schemas.
+Print a bundled JSON schema.
 
 ```bash
-codegraph schema [--json]
+codegraph schema graph0
 ```
 
 ## Shell Completion

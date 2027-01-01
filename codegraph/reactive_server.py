@@ -19,7 +19,7 @@ Prompt Types:
 
 File Watching:
     Prefers watchdog (OS-level inotify/FSEvents/ReadDirectoryChangesW) when
-    available (``pip install codegraph[watch]``). Falls back to polling when
+    available (``pip install codegraph-architecture[watch]``). Falls back to polling when
     watchdog is not installed. Both expose the same ``FileWatcher`` API so
     the rest of the server is unchanged.
 

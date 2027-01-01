@@ -7,7 +7,7 @@ how to set up a development environment, run tests, and submit changes.
 
 ```bash
 # Clone the repository
-git clone https://github.com/codegraph/codegraph.git
+git clone https://github.com/Donkon215/codegraph.git
 cd codegraph
 
 # Create a virtual environment

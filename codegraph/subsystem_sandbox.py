@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Set
 
 from codegraph.architecture_graph import ArchitectureGraph
 from codegraph.graph_partitioning import build_partitions, load_partitions
@@ -13,6 +13,7 @@ from codegraph.subsystem_graph import SubsystemGraph
 @dataclass
 class SubsystemSandbox:
     subsystem_graph: SubsystemGraph
+    partition_members: Optional[Set[str]] = None
     _baseline: SubsystemGraph = field(init=False)
 
     def __post_init__(self) -> None:
@@ -157,6 +158,19 @@ def score_from_metrics(metrics: Dict[str, Any]) -> float:
     return max(0.0, 1.0 - (0.45 * cycle_penalty + 0.35 * layer_penalty + 0.20 * fanout_penalty))
 
 
+def build_full_graph_sandbox(graph: ArchitectureGraph, root_node: str) -> SubsystemSandbox:
+    """Copy the complete architecture graph for changes spanning partitions."""
+    return SubsystemSandbox(
+        SubsystemGraph.from_architecture_graph(
+            graph,
+            node_ids={node["id"] for node in graph.nodes if node.get("id")},
+            edges=[dict(edge) for edge in graph.edges],
+            external_edges=[],
+            root_node=root_node,
+        )
+    )
+
+
 def build_partition_sandbox(
     project_root: Path,
     graph: ArchitectureGraph,
@@ -168,15 +182,7 @@ def build_partition_sandbox(
     partitions = saved if saved is not None and saved.partitions else build_partitions(graph)
     partition = partitions.partition_for_node(root_node)
     if partition is None:
-        return SubsystemSandbox(
-            SubsystemGraph.from_architecture_graph(
-                graph,
-                node_ids={str(node.get("id", "")) for node in graph.nodes if str(node.get("id", ""))},
-                edges=[dict(edge) for edge in graph.edges],
-                external_edges=[],
-                root_node=root_node,
-            )
-        )
+        return build_full_graph_sandbox(graph, root_node)
 
     selected_nodes = set(partition.nodes) | set(partition.boundary_nodes)
     internal_edges: List[Dict[str, Any]] = []
@@ -199,4 +205,4 @@ def build_partition_sandbox(
     subsystem.metadata["simulation_partition_id"] = partition.id
     subsystem.metadata["simulation_partition_nodes"] = len(partition.nodes)
     subsystem.metadata["simulation_boundary_nodes"] = len(partition.boundary_nodes)
-    return SubsystemSandbox(subsystem)
+    return SubsystemSandbox(subsystem, partition_members=set(partition.nodes))

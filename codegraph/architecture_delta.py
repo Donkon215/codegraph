@@ -23,9 +23,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 from codegraph.logging_config import get_logger
+
+if TYPE_CHECKING:
+    from codegraph.architecture_change import ArchitectureChange
 
 logger = get_logger("architecture_delta")
 

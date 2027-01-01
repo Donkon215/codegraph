@@ -10,7 +10,7 @@
 Configure `pyproject.toml` for PyPI distribution.
 
 **Reasoning:**
-codegraph must be installable via `pip install codegraph`.
+CodeGraph is packaged as `codegraph-architecture` and installs the `codegraph` command.
 
 **Implementation Steps:**
 1. Complete `pyproject.toml` metadata:

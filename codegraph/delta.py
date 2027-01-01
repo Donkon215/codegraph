@@ -6,19 +6,14 @@ Group K: K-001 through K-023.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from codegraph.constants import (
-    CODEGRAPH_DIR,
-    DELTA_FILE,
-    GRAPHS_DIR,
-    WORKFLOW_DIR,
-)
-
+from codegraph.constants import DELTA_FILE
 from codegraph.extractor import CallSite  # lazily used by cache loader
 
 _CALLSITE_CACHE_FILE = "callsites_cache.json"
@@ -55,7 +50,7 @@ class ChangedFiles:
     def all_changed(self) -> List[str]:
         """All files that need re-extraction (excludes deleted)."""
         files = self.added + self.modified + [new for _, new in self.renamed]
-        return list(set(files))
+        return list(dict.fromkeys(files))
 
     @property
     def is_empty(self) -> bool:
@@ -98,7 +93,6 @@ def _detect_uncommitted(project_root: Path) -> bool:
             ["git", "status", "--porcelain"],
             cwd=str(project_root),
             capture_output=True,
-            text=True,
             timeout=10,
         )
         if result.returncode == 0 and result.stdout.strip():
@@ -108,24 +102,28 @@ def _detect_uncommitted(project_root: Path) -> bool:
     return False
 
 
-def _parse_name_status(stdout: str, target: ChangedFiles) -> None:
-    """Parse `git diff --name-status -M` output into *target* (K-002, K-015)."""
-    for line in stdout.strip().splitlines():
-        if not line.strip():
-            continue
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        status = parts[0]
-        if status == "A":
-            target.added.append(parts[1])
-        elif status == "M":
-            target.modified.append(parts[1])
-        elif status == "D":
-            target.deleted.append(parts[1])
-        elif status.startswith("R") and len(parts) >= 3:
-            # Rename: old_path → new_path
-            target.renamed.append((parts[1], parts[2]))
+def _parse_name_status(stdout: bytes, target: ChangedFiles) -> None:
+    """Read Git's NUL-delimited records without quoting or splitting paths."""
+    fields = iter(stdout.split(b"\0"))
+    for status in fields:
+        if not status:
+            break
+        path = os.fsdecode(next(fields))
+        if status.startswith((b"R", b"C")):
+            destination = os.fsdecode(next(fields))
+            # Only a Python-to-Python move can carry intent metadata.
+            if status.startswith(b"C") or not path.endswith(".py"):
+                target.added.append(destination)
+            elif not destination.endswith(".py"):
+                target.deleted.append(path)
+            else:
+                target.renamed.append((path, destination))
+        elif status == b"A":
+            target.added.append(path)
+        elif status == b"M":
+            target.modified.append(path)
+        elif status == b"D":
+            target.deleted.append(path)
 
 
 def _diff_name_status(project_root: Path, rev_range: str) -> ChangedFiles:
@@ -133,10 +131,9 @@ def _diff_name_status(project_root: Path, rev_range: str) -> ChangedFiles:
     out = ChangedFiles()
     try:
         proc = subprocess.run(
-            ["git", "diff", "--name-status", "-M", rev_range],
+            ["git", "diff", "--name-status", "-z", "-M", rev_range, "--"],
             cwd=str(project_root),
             capture_output=True,
-            text=True,
             timeout=30,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
@@ -481,13 +478,12 @@ def _affected_source_files(changed, updates, graph0, call_sites):
     incremental update correct without recomputing the whole graph (Issue #9).
     """
     changed_files = set(changed.all_changed + changed.deleted)
-    changed_names: Set[str] = set()
-    for n in getattr(updates, "added_nodes", []) or []:
-        changed_names.add(n.id.split("::")[-1])
-    for nid in getattr(updates, "removed_node_ids", []) or []:
-        changed_names.add(nid.split("::")[-1])
-    for n in getattr(updates, "modified_nodes", []) or []:
-        changed_names.add(n.id.split("::")[-1])
+    # Re-extraction temporarily removes every definition in a touched file.
+    # Only a change in symbol identity can redirect calls in other files.
+    surviving = {node.id for node in graph0.nodes}
+    removed = set(updates.removed_node_ids) - surviving
+    changed_names = {nid.rsplit("::", 1)[-1] for nid in removed}
+    changed_names.update(n.id.rsplit("::", 1)[-1] for n in updates.added_nodes)
 
     affected = set(changed_files)
     for node_id, calls in call_sites.items():
@@ -496,7 +492,7 @@ def _affected_source_files(changed, updates, graph0, call_sites):
             continue
         for c in calls:
             name = getattr(c, "raw_name", None) or getattr(c, "name", None)
-            if name and name in changed_names:
+            if name and name.rsplit(".", 1)[-1] in changed_names:
                 affected.add(src_file)
                 break
     return affected
@@ -623,6 +619,7 @@ def update_index(
     workflow: Workflow,
     project_root: Path,
     affected_set: Any = None,
+    changed_callers: Optional[Set[str]] = None,
 ) -> int:
     """Incrementally update the graph index (K-009)."""
     from codegraph.index import update_index_delta
@@ -631,6 +628,7 @@ def update_index(
         [n.id for n in updates.added_nodes]
         + [n.id for n in updates.modified_nodes]
         + updates.removed_node_ids
+        + sorted(changed_callers or ())
     )
 
     if not changed_ids:
@@ -997,7 +995,7 @@ def _delta_update_graphs(project_root, changed, updates, graph0, new_graph0, res
     # file). Without this, an unchanged caller keeps a stale edge and the
     # build<->delta equivalence invariant (Issue #9) breaks.
     affected = _affected_source_files(changed, updates, new_graph0, full_call_sites)
-    deleted_nodes = set(getattr(updates, "removed_node_ids", []) or [])
+    deleted_nodes = set(updates.removed_node_ids) - {n.id for n in new_graph0.nodes}
 
     # Recompute edges FIRST so CAS and Graph_1 see the *new* graph, not the
     # stale pre-delta one. CAS adjacency is keyed on workflow edges
@@ -1053,7 +1051,15 @@ def _delta_persist(project_root, new_graph0, new_workflow, updates, result, curr
     save_graph1(graph1, project_root)
     write_workflow(new_workflow, project_root)
 
-    update_index(updates, new_graph0, graph1, new_workflow, project_root, affected_set=affected_set)
+    # A re-resolved call may lose an edge whose two endpoints were both
+    # untouched. Refresh all rows of that caller, including test mappings.
+    changed_callers = {
+        source for source, _ in result.workflow_edges_added + result.workflow_edges_removed
+    }
+    update_index(
+        updates, new_graph0, graph1, new_workflow, project_root,
+        affected_set=affected_set, changed_callers=changed_callers,
+    )
 
     new_version = _increment_version(project_root)
     result.current_graph_version = new_version

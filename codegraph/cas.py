@@ -336,7 +336,11 @@ def recompute_affected_hashes(
                 continue
             callee_hashes: List[str] = []
             for callee_id in adj.get(nid, ()):
-                if callee_id in cache:
+                # Match build_dependency_hashes for singleton recursion.
+                # Feeding the previous result back makes every rebuild differ.
+                if callee_id == nid:
+                    callee_hashes.append(node.body_hash)
+                elif callee_id in cache:
                     callee_hashes.append(cache[callee_id])
                 elif callee_id in affected:
                     pass  # Will be computed; skip for now (handled by topo order)

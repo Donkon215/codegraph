@@ -22,5 +22,9 @@ tests/
 cd examples/trading
 codegraph init
 codegraph build
-codegraph status
+codegraph query "callers('src/signal.py::generate_signal')"
+codegraph arch-simulate --plan plans/reject-cycle.json
 ```
+
+[Preview and verify a refactor](../../docs/refactor-walkthrough.md) walks through
+the rejected cycle and a separate edit whose rebuilt graph matches its prediction.

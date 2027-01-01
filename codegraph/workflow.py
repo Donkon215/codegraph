@@ -877,6 +877,13 @@ def edge_statistics(workflow: Workflow) -> EdgeStats:
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def _workflow_filters():
+    """Use the same edge policy for new and regenerated static calls."""
+    from codegraph.filters import FilterPipeline
+
+    return FilterPipeline.from_config(["dunder", "logging", "stdlib", "test_harness"])
+
+
 def update_workflow_incremental(
     workflow: Workflow,
     changed_files: List[str],
@@ -922,7 +929,8 @@ def update_workflow_incremental(
     }
     new_edges, _ = build_static_edges(graph0, affected_call_sites, affected_imports)
 
-    kept.extend(new_edges)
+    filtered, _ = _workflow_filters().apply(new_edges)
+    kept.extend(filtered)
     new_wf = Workflow(
         level=workflow.level,
         edges=deduplicate_edges(kept),
@@ -1279,11 +1287,7 @@ def _finalize_and_save_workflow(
         all_edges_list = merge_edges(all_edges_list, trace=import_edges)
 
     # Apply filters (F-007)
-    from codegraph.filters import FilterPipeline
-
-    pipeline = FilterPipeline.from_config(
-        ["dunder", "logging", "stdlib", "test_harness"],
-    )
+    pipeline = _workflow_filters()
     filtered_edges, filter_result = pipeline.apply(all_edges_list)
     logger.info(
         "Filters: %d → %d edges (removed %d)",

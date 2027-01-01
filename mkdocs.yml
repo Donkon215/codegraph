@@ -1,8 +1,7 @@
-site_name: codegraph
-site_description: A CLI-driven graph system for AI agents
-site_url: https://codegraph.readthedocs.io
-repo_url: https://github.com/codegraph/codegraph
-repo_name: codegraph/codegraph
+site_name: CodeGraph
+site_description: Local architecture checks and refactor previews for Python
+repo_url: https://github.com/Donkon215/codegraph
+repo_name: Donkon215/codegraph
 
 theme:
   name: material
@@ -26,6 +25,8 @@ theme:
 nav:
   - Home: index.md
   - Getting Started: getting-started.md
+  - Refactor Walkthrough: refactor-walkthrough.md
+  - Pull Request Review: pull-request-review.md
   - Concepts: concepts.md
   - CLI Reference: cli-reference.md
   - Configuration: configuration.md
@@ -35,10 +36,12 @@ nav:
   - Error Codes: error-codes.md
   - Plugins: plugins.md
   - Architecture:
+    - Change Simulation: architecture-change.md
+    - Graphify Planning: graphify.md
+    - Metrics: architecture-metrics.md
     - ADR 001 — Storage Backend: adr/001-storage-backend.md
     - ADR 002 — Layer System: adr/002-layer-system.md
     - ADR 003 — Query Language: adr/003-query-language.md
-  - Contributing: contributing.md
 
 markdown_extensions:
   - toc:

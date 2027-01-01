@@ -26,7 +26,7 @@ Evidence (worktree audit, file:line):
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 from .architecture_change import (
     ArchitectureChange,
@@ -41,6 +41,12 @@ from .arch_planner import ArchPlan, PlannedTask, plan_architecture
 from .architecture_simulator import ArchChange
 from .simulator import SimulatedChange
 from .target_architecture import compute_architecture_delta
+
+if TYPE_CHECKING:
+    from .arch_schema import SystemArchitecture
+    from .index import IndexStore
+    from .models.graph0 import Graph0
+    from .target_architecture import TargetWorkflow
 
 # Adapter-owned legacy edge-token compatibility map (NOT in the canonical IR).
 # Evidence: architecture_delta.py:362/400/419 emit "import"/"subsystem"; no

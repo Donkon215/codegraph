@@ -138,23 +138,25 @@ class SubsystemGraph:
 
 
 def _count_cycles(adjacency: Dict[str, List[str]]) -> int:
+    """Count DFS back edges without depending on the Python recursion limit."""
     visited: Set[str] = set()
-    stack: Set[str] = set()
     cycles = 0
-
-    def dfs(node: str) -> None:
-        nonlocal cycles
-        visited.add(node)
-        stack.add(node)
-        for nxt in adjacency.get(node, []):
-            if nxt not in visited:
-                dfs(nxt)
-            elif nxt in stack:
+    for start in sorted(adjacency):
+        if start in visited:
+            continue
+        visited.add(start)
+        active = {start}
+        stack = [(start, iter(sorted(adjacency[start])))]
+        while stack:
+            node, neighbors = stack[-1]
+            target = next(neighbors, None)
+            if target is None:
+                active.remove(node)
+                stack.pop()
+            elif target in active:
                 cycles += 1
-        stack.remove(node)
-
-    for node in adjacency:
-        if node not in visited:
-            dfs(node)
-
+            elif target not in visited:
+                visited.add(target)
+                active.add(target)
+                stack.append((target, iter(sorted(adjacency.get(target, [])))))
     return cycles

@@ -333,3 +333,40 @@ def test_repeated_delta():
         import pprint
 
         pytest.fail("build<->repeated-delta divergence:\n" + pprint.pformat(diff))
+
+
+def test_rename_python_file_to_text():
+    caller = "from b import foo\n\ndef caller():\n    return foo()\n"
+    source = "def foo():\n    return 1\n"
+    assert_equivalence(
+        {"a.py": caller, "b.py": source},
+        {"a.py": caller, "b.txt": source},
+    )
+
+
+def test_unchanged_method_call_survives_other_edits_in_target_file():
+    caller = "def run(service):\n    return service.compute_value()\n"
+    service = "class Service:\n    def compute_value(self):\n        return 42\n"
+    assert_equivalence(
+        {"caller.py": caller, "service.py": service},
+        {"caller.py": caller, "service.py": service + "\ndef extra():\n    return 1\n"},
+    )
+
+
+def test_incremental_constructor_call_uses_full_build_filters():
+    helper = "def make_value():\n    return 1\n"
+    assert_equivalence(
+        {"model.py": helper},
+        {"model.py": helper + "\nclass Model:\n    def __init__(self):\n        self.value = make_value()\n"},
+    )
+
+
+def test_method_target_moves_between_unchanged_callers():
+    caller = "def run(service):\n    return service.compute_value()\n"
+    service = "class Service:\n    def compute_value(self):\n        return 42\n"
+    # The resolver selects the first matching method by sorted node ID.
+    # Neither the caller nor the former target is in the new file.
+    assert_equivalence(
+        {"caller.py": caller, "z.py": service},
+        {"caller.py": caller, "z.py": service, "a.py": service},
+    )

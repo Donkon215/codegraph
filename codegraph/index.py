@@ -27,58 +27,32 @@ Covers tasks G-001 through G-022:
 
 from __future__ import annotations
 
-import json
-import os
 import sqlite3
 import time
 from collections import deque
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from codegraph.constants import CODEGRAPH_DIR, INDEX_DIR
+from codegraph.index_connection import (
+    SCHEMA_VERSION,
+    _check_version as _check_version,
+    _connect,
+    _index_dir,
+)
 from codegraph.index_inspect import (
     IndexStats,
     export_index as _export_index_impl,
     index_statistics as _index_statistics_impl,
 )
+from codegraph.index_snapshot import IndexSnapshot
 from codegraph.logging_config import get_logger
-from codegraph.storage import resolve_path
 
 logger = get_logger("index")
-
-# ── Schema version ─────────────────────────────────────────────────────
-
-SCHEMA_VERSION = 1
-
-
-# ═══════════════════════════════════════════════════════════════════════
-# G-001 — Database connection management
-# ═══════════════════════════════════════════════════════════════════════
-
-
-def _index_dir(project_root: Path) -> Path:
-    """Return the .codegraph/index/ directory path."""
-    return resolve_path(project_root, INDEX_DIR)
 
 
 def _db_path(project_root: Path, name: str) -> Path:
     """Return path for a specific index database."""
     return _index_dir(project_root) / f"{name}.db"
-
-
-def _connect(db_path: Path, readonly: bool = False) -> sqlite3.Connection:
-    """Open a SQLite connection with WAL mode and proper settings (G-001, G-017)."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    if readonly:
-        uri = f"file:{db_path}?mode=ro"
-        conn = sqlite3.connect(uri, uri=True, timeout=10)
-    else:
-        conn = sqlite3.connect(str(db_path), timeout=10)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.row_factory = sqlite3.Row
-    return conn
 
 
 def _ensure_version_table(conn: sqlite3.Connection) -> None:
@@ -91,17 +65,6 @@ def _ensure_version_table(conn: sqlite3.Connection) -> None:
     if row is None:
         conn.execute("INSERT INTO schema_version VALUES (?)", (SCHEMA_VERSION,))
         conn.commit()
-
-
-def _check_version(conn: sqlite3.Connection) -> bool:
-    """Check if schema version matches current. Returns False if rebuild needed (G-016)."""
-    try:
-        row = conn.execute("SELECT version FROM schema_version").fetchone()
-        if row is None:
-            return False
-        return row[0] == SCHEMA_VERSION
-    except sqlite3.OperationalError:
-        return False
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -466,7 +429,10 @@ def build_reference_snapshot(
     build_tests_index(conn, edges, graph0.nodes)
     build_dependency_hash_index(conn, graph0.nodes)
 
-    snap = snapshot_conn(conn)
+    try:
+        snap = snapshot_conn(conn)
+    finally:
+        conn.close()
     if not dep_ok:
         # Without CAS the reference carries empty dependency hashes; comparing
         # them against a real index would falsely diverge. Fall back to a

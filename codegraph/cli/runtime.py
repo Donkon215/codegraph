@@ -75,6 +75,32 @@ def archi_test_cmd(ctx: click.Context, generate: bool, run_tests: bool,
 
 
 # ── Test Impact ───────────────────────────────────────────────────────
+@click.command("pr-review")
+@click.option("--base", required=True, type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="Base checkout with a fresh CodeGraph build.")
+@click.option("--json", "json_output", is_flag=True, help="Emit JSON instead of Markdown.")
+@click.option("--json-file", type=click.Path(dir_okay=False, path_type=Path),
+              help="Also write the full JSON report to this path.")
+@click.option("--fail-on-findings", is_flag=True, help="Fail on new cycles or error-level rules.")
+def pr_review_cmd(base: Path, json_output: bool, json_file: Path | None, fail_on_findings: bool) -> None:
+    """Compare two builds and report new cycles, rule violations, and suggested tests."""
+    from codegraph.pr_review import format_review, review_pull_request
+    from codegraph.storage import atomic_write
+
+    try:
+        head = find_project_root()
+        if base.resolve() == head.resolve():
+            raise ValueError("Use separate base and head checkouts.")
+        report = review_pull_request(base.resolve(), head)
+        if json_file is not None:
+            atomic_write(json_file, report)
+    except (OSError, ValueError, KeyError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(report, indent=2) if json_output else format_review(report))
+    if fail_on_findings and report["has_blocking_findings"]:
+        sys.exit(EXIT_VALIDATION_FAIL)
+
+
 @click.command("test-impact")
 @click.option("--from-delta", is_flag=True, help="Analyze impact from last delta.")
 @click.option("--nodes", multiple=True, help="Specific node IDs to analyze.")
@@ -706,6 +732,7 @@ def cas_impact(ctx: click.Context, node_id: str, json_output: bool) -> None:
 
 COMMANDS = [
     archi_test_cmd,
+    pr_review_cmd,
     test_impact_cmd,
     simulate_cmd,
     api_link_cmd,

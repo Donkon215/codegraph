@@ -5,6 +5,26 @@ All notable changes to codegraph will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — release candidate
+
+### Added
+- A runnable refactor walkthrough and a README demo recorded from the bundled example.
+- `codegraph pr-review` and a reusable GitHub Actions workflow that compare two builds,
+  report new call cycles and call-rule violations, and suggest tests with source evidence.
+- Installed-wheel smoke checks on Linux and Windows, including the release artifacts.
+
+### Changed
+- The distribution name is `codegraph-architecture`. The `codegraph` command and
+  Python import name are unchanged.
+- Simulation reports show each check's scope beside the verdict. Plans spanning
+  partitions fall back to the full architecture graph.
+
+### Fixed
+- Wheels now ship the JSON schemas and policy templates used by the CLI.
+- Updated installation links, quickstart queries, and test-impact examples.
+- Read-only SQLite paths handle URI delimiters, and incremental builds preserve
+  call resolution and dependency hashes across edits.
+
 ## [1.0.0] — 2026-08-28
 
 First stable foundation release. CodeGraph provides a persistent code graph and
@@ -55,5 +75,6 @@ indexed query/analysis system that survives iterative code changes through
 - JSON file storage backend.
 - MIT license.
 
-[1.0.0]: https://github.com/codegraph/codegraph/compare/v0.1.0...v1.0.0
-[0.1.0]: https://github.com/codegraph/codegraph/releases/tag/v0.1.0
+[1.1.0]: https://github.com/Donkon215/codegraph/releases/tag/v1.1.0
+[1.0.0]: https://github.com/Donkon215/codegraph/compare/v0.1.0...v1.0.0
+[0.1.0]: https://github.com/Donkon215/codegraph/releases/tag/v0.1.0

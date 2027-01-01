@@ -155,6 +155,7 @@ def test_change_outside_partition_is_review_with_reason(monkeypatch, tmp_path):
     assert result["verdict"] == "REVIEW"
     assert any("outside the sandbox partition" in reason for reason in result["reasons"])
     assert result["partition_limited"] is True
+    assert {check["status"] for check in result["checks"]} == {"skipped"}
 
 
 def test_crash_is_reported_as_not_simulated(monkeypatch, tmp_path):

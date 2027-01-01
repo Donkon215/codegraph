@@ -16,7 +16,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import pytest
 
 CODEGRAPH = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
@@ -154,3 +153,17 @@ def test_cas_failure_does_not_false_diverge(monkeypatch):
     tables = {i.table for i in issues}
     assert "nodes" not in tables, [ (i.table, i.message) for i in issues ]
     assert "dependency_hashes" not in tables, [ (i.table, i.message) for i in issues ]
+
+
+def test_structural_check_without_dependency_hashes(monkeypatch):
+    repo = _make_repo(_repo_with_edges())
+    _cg(repo, "build")
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("dependency hashes unavailable")
+
+    monkeypatch.setattr("codegraph.cas.run_cas_pipeline", unavailable)
+    assert not _consistency(repo)
+    with sqlite3.connect(_index_db(repo)) as conn:
+        conn.execute("UPDATE nodes SET arch_layer = 'wrong_layer'")
+    assert any(issue.table == "nodes" for issue in _consistency(repo))
