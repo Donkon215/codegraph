@@ -18,6 +18,8 @@ JSON output goes to stdout. Logs and progress go to stderr.
 
 ## Agent Workflow
 
+For [Graphify function moves](graphify.md#verify-a-selected-move), run `codegraph arch-search --graphify --save --json` after building both graphs. Choose the candidate by node and destination, then pass its one-based position to `codegraph arch-simulate --plan .codegraph/planning/graphify_search.json --candidate 1 --verify-source --json`. Check the diff, retained imports and policy findings. Only enable `--run-tests` or `--type-check` when trusted project execution is authorized. Stop on errors or `REJECT`, investigate `REVIEW`, and inspect the evidence even for `ACCEPT`. Changes are confined to temporary copies.
+
 A typical agent session follows this loop:
 
 ### 1. Discover the graph

@@ -11,6 +11,17 @@ a summary or `codegraph <command> --help` for command-specific options.
 --json-log        Emit logs as JSON on stderr
 ```
 
+## Preview Python function moves
+
+```sh
+codegraph build
+graphify update .
+codegraph arch-search --graphify --save --json
+codegraph arch-simulate --plan .codegraph/planning/graphify_search.json --candidate 1 --verify-source --json
+```
+
+Repeat `--candidate N` for a combined forecast. Add `--run-tests` or `--type-check` for trusted projects only. Set `--timeout SECONDS` to change the per-process limit. See [verification and verdicts](graphify.md#verify-a-selected-move).
+
 ## Project Management
 
 ### `codegraph init`

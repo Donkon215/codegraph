@@ -5,6 +5,11 @@ All notable changes to codegraph will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Select one or more saved Graphify moves in `arch-simulate`. Preview Python edits in temporary copies, reconcile rebuilt calls, check policies and optionally compare pytest and mypy results.
+- Detect changes to Python sources between build, search and simulation, including edits that leave the Git commit unchanged.
+
 ## [1.1.0] — 2027-01-01
 
 ### Added

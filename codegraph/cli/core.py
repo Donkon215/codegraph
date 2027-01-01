@@ -304,6 +304,7 @@ def build(
     from pathlib import Path
 
     from codegraph.storage import atomic_write
+    from codegraph.utils.hashing import python_snapshot
     from codegraph.workflow import load_workflow
 
     quality = {
@@ -312,6 +313,10 @@ def build(
         **load_workflow(root).metadata.get("build_quality", {}),
     }
     quality["collisions"] = len(report.collisions)
+    try:
+        quality["python_snapshot"] = python_snapshot(root, graph0.source_files)
+    except (OSError, ValueError) as exc:
+        logger.warning("Cannot fingerprint Python sources for move previews: %s", exc)
     quality["collision_ids"] = sorted(report.collisions)
     quality["collision_affected_edges"] = sum(
         1

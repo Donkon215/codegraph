@@ -577,7 +577,7 @@ def arch_search_cmd(ctx: click.Context, max_candidates: int,
 @click.option("--depends-on", "deps", multiple=True,
               help="Dependencies for the new subsystem (repeatable).")
 @click.option("--plan", "plan_path", type=click.Path(exists=True, dir_okay=False), default=None,
-              help="JSON list of {change, node, target} to simulate together, with a verdict.")
+              help="JSON edge plan, ArchitectureChange, or saved Graphify report with --candidate.")
 @click.option("--json", "json_output", is_flag=True, help="JSON output.")
 @click.option("--save", is_flag=True,
               help="Save simulation result.")
@@ -587,11 +587,23 @@ def arch_search_cmd(ctx: click.Context, max_candidates: int,
               help="Use per-change simulation feedback to remove individually rejected changes; review the returned revised_plan before implementation.")
 @click.option("--save-prediction", is_flag=True,
               help="Save the isolated predicted graph as .codegraph/predicted_graph.json.")
+@click.option("--candidate", "candidates", type=click.IntRange(min=1), multiple=True,
+              help="One-based move in a saved Graphify report. Repeat to simulate together.")
+@click.option("--verify-source", is_flag=True,
+              help="Apply the selected moves in a temporary copy and compare rebuilt calls.")
+@click.option("--run-tests", is_flag=True,
+              help="Run pytest before and after the moves. Trusted projects only. Implies --verify-source.")
+@click.option("--type-check", is_flag=True,
+              help="Run mypy before and after the moves. Trusted projects only. Implies --verify-source.")
+@click.option("--timeout", type=click.IntRange(min=1), default=120, show_default=True,
+              help="Seconds per verification subprocess.")
 @click.pass_context
 def arch_simulate_cmd(ctx: click.Context, subsystem_name: str, deps: tuple,
                       plan_path: str | None, json_output: bool, save: bool,
                       record_proof: bool, revise_rejected: bool,
-                      save_prediction: bool) -> None:
+                      save_prediction: bool, candidates: tuple[int, ...] = (),
+                      verify_source: bool = False, run_tests: bool = False,
+                      type_check: bool = False, timeout: int = 120) -> None:
     """Simulate adding a subsystem and predict impact, or simulate a --plan."""
     import json as _json
     from codegraph.arch_schema import SystemArchitecture
@@ -601,6 +613,10 @@ def arch_simulate_cmd(ctx: click.Context, subsystem_name: str, deps: tuple,
     # `arch-simulate plan.json` spelling for JSON plan files.
     if plan_path is None and subsystem_name and Path(subsystem_name).suffix.lower() == ".json":
         plan_path, subsystem_name = subsystem_name, None
+
+    move_options = candidates or verify_source or run_tests or type_check
+    if move_options and not plan_path:
+        raise click.UsageError("Move options require a saved Graphify --plan.")
 
     if bool(subsystem_name) == bool(plan_path):
         click.echo("Give either a subsystem name or --plan, not both or neither.", err=True)
@@ -631,6 +647,22 @@ def arch_simulate_cmd(ctx: click.Context, subsystem_name: str, deps: tuple,
         except (OSError, ValueError) as exc:
             click.echo(f"Could not read plan: {exc}", err=True)
             sys.exit(EXIT_ERROR)
+        if isinstance(plan, dict) and "candidates" in plan:
+            from codegraph.move_simulation import format_moves, simulate_moves
+
+            if record_proof or revise_rejected or save_prediction or deps:
+                raise click.UsageError("Edge and subsystem options do not apply to Graphify moves.")
+            try:
+                result = simulate_moves(
+                    root, plan, candidates, verify_source=verify_source, run_tests=run_tests,
+                    type_check=type_check, timeout=timeout,
+                )
+            except (OSError, ValueError) as exc:
+                raise click.ClickException(str(exc)) from exc
+            click.echo(_json.dumps(result, indent=2) if json_output else format_moves(result))
+            return
+        if move_options:
+            raise click.UsageError("Move options require a saved Graphify search report.")
         canonical_change = None
         unscored_operations: list[str] = []
         if isinstance(plan, dict):

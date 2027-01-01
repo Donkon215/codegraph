@@ -35,6 +35,7 @@ The release distribution is named `codegraph-architecture`. After it is publishe
 |---|---|
 | Find callers or trace a path | `codegraph query "callers('src/service.py::handle')"` |
 | See which indexed tests reach a symbol | `codegraph test-impact --nodes "src/service.py::handle"` |
+| Try a Graphify move in a temporary copy | [Check a source diff, rebuild and run affected tests](examples/labels/README.md) |
 | Preview an edge-level change and save the predicted graph | `codegraph arch-simulate --plan plan.json --save-prediction` |
 | Compare the prediction with a rebuild | `codegraph build` then `codegraph arch-reconcile` |
 | Check a PR for new cycles and call-rule violations | [Add the GitHub Actions workflow](docs/pull-request-review.md) |
