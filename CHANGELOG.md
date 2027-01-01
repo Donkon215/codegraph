@@ -5,10 +5,12 @@ All notable changes to codegraph will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] — release candidate
+## [1.1.0] — 2027-01-01
 
 ### Added
 - A runnable refactor walkthrough and a README demo recorded from the bundled example.
+- Optional Graphify-assisted previews of Python function moves, including callers,
+  related tests and predicted changes to call dependencies and cycles.
 - `codegraph pr-review` and a reusable GitHub Actions workflow that compare two builds,
   report new call cycles and call-rule violations, and suggest tests with source evidence.
 - Installed-wheel smoke checks on Linux and Windows, including the release artifacts.

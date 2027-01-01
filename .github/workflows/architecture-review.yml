@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install CodeGraph
-        run: python -m pip install codegraph-architecture==1.1.0
+        run: python -m pip install "https://github.com/Donkon215/codegraph/releases/download/v1.1.0/codegraph_architecture-1.1.0-py3-none-any.whl#sha256=a86b92fc6c69543602606f9dedeafe0d3df98aa445eb1541c26b34e742dda14e"
       - name: Build the pull request and its base
         shell: bash
         env:

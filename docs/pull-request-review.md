@@ -1,6 +1,6 @@
 # Architecture checks on pull requests
 
-Add this as `.github/workflows/architecture-review.yml` in your Python repository after the CodeGraph 1.1.0 release is available:
+Add this as `.github/workflows/architecture-review.yml` in your Python repository. The workflow installs the wheel from the CodeGraph 1.1.0 GitHub release and checks its SHA-256.
 
 ```yaml
 name: Architecture review

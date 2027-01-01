@@ -1,9 +1,14 @@
 # Release CodeGraph 1.1.0
 
 1. Merge the release changes after CI passes. Confirm that `1.1.0` is the version in `codegraph/__init__.py` and use the matching `v1.1.0` GitHub release tag.
-2. If this is the first PyPI release, configure a pending Trusted Publisher for `codegraph-architecture`, owner `Donkon215`, repository `codegraph`, workflow `publish.yml`, and GitHub environment `pypi`. Restrict that environment to release tags. [PyPI setup](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
-3. Use the 1.1.0 section of the [changelog](../CHANGELOG.md) for the GitHub release notes. Publishing the GitHub release starts the build, Linux and Windows wheel smoke tests, and PyPI publication.
-4. Verify the PyPI install and the reusable GitHub Actions workflow from a fresh Python repo. After successful publication, put the PyPI install command in the quickstart and remove the publication qualifiers in the docs.
+2. Build the distributions with `python -m build` in a clean checkout. To reproduce the 1.1.0 wheel, use Python 3.12.2 on Windows, setuptools 82.0.0, wheel 0.46.3, `SOURCE_DATE_EPOCH=1798761600` and `python -m build --no-isolation` on a Git archive. Run `python -m twine check --strict dist/*`, install the wheel in a fresh environment and run `python scripts/smoke_wheel.py`. Check that the wheel name and SHA-256 match the installer in the reusable architecture review workflow.
+3. Use the 1.1.0 section of the [changelog](../CHANGELOG.md) for the GitHub release notes. Attach the validated wheel, source distribution and checksums. Verify the public wheel URL from a fresh environment.
+
+## Optional PyPI publication
+
+1. Configure a Trusted Publisher for `codegraph-architecture`, owner `Donkon215`, repository `codegraph`, workflow `publish.yml`, and GitHub environment `pypi`. Restrict that environment to release tags. [PyPI setup](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+2. When ready to publish to PyPI, run `gh workflow run publish.yml --ref v1.1.0`. The manual workflow checks the tag against the package version, builds the distributions and runs Linux and Windows wheel smoke tests before publishing.
+3. Verify the PyPI install. After successful publication, put the PyPI install command in the quickstart and remove the publication qualifiers in the docs.
 
 ## GitHub repository metadata
 
